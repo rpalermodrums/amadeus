@@ -258,6 +258,77 @@ impl FromStr for Key {
     }
 }
 
+/// Ranked key-detection result returned by `find_key` (Krumhansl-Schmuckler tonal profile correlation).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeyEstimate {
+    pub key: Key,
+    /// Pearson correlation coefficient in `[-1.0, 1.0]`.
+    pub correlation: f64,
+}
+
+/// Detect the most likely Major or Natural Minor key from weighted pitch observations
+/// using the Krumhansl-Kessler tonal hierarchy profiles.
+pub fn find_key(weighted_pitches: &[(Pitch, f64)]) -> Vec<KeyEstimate> {
+    const MAJOR_PROFILE: [f64; 12] = [
+        6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88,
+    ];
+    const MINOR_PROFILE: [f64; 12] = [
+        6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17,
+    ];
+
+    let mut hist = [0.0_f64; 12];
+    for &(p, w) in weighted_pitches {
+        hist[p.chroma() as usize] += w.max(0.0);
+    }
+    if hist.iter().all(|&x| x == 0.0) {
+        return Vec::new();
+    }
+
+    let mut out = Vec::with_capacity(24);
+    for tonic_pc in 0..12u8 {
+        let tonic = SpelledPitchClass::from_chroma(tonic_pc, SpellingPreference::Neutral);
+        let mut rotated = [0.0_f64; 12];
+        for i in 0..12 {
+            rotated[i] = hist[(tonic_pc as usize + i) % 12];
+        }
+        out.push(KeyEstimate {
+            key: Key::major(tonic),
+            correlation: pearson(&rotated, &MAJOR_PROFILE),
+        });
+        out.push(KeyEstimate {
+            key: Key::minor(tonic),
+            correlation: pearson(&rotated, &MINOR_PROFILE),
+        });
+    }
+    out.sort_by(|a, b| {
+        b.correlation
+            .partial_cmp(&a.correlation)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    out
+}
+
+fn pearson(x: &[f64; 12], y: &[f64; 12]) -> f64 {
+    let mean_x = x.iter().sum::<f64>() / 12.0;
+    let mean_y = y.iter().sum::<f64>() / 12.0;
+    let mut num = 0.0;
+    let mut dx2 = 0.0;
+    let mut dy2 = 0.0;
+    for i in 0..12 {
+        let dx = x[i] - mean_x;
+        let dy = y[i] - mean_y;
+        num += dx * dy;
+        dx2 += dx * dx;
+        dy2 += dy * dy;
+    }
+    let denom = (dx2 * dy2).sqrt();
+    if denom <= 1e-12 {
+        0.0
+    } else {
+        num / denom
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

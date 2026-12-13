@@ -5,8 +5,9 @@ use amadeus_audio::{
     scale_to_timeline, AuditionConfig, SynthPatch,
 };
 use amadeus_core::{
-    analyze_chord_in_key, analyze_voice_leading, detect_chords, Chord, Key, Meter, Pitch, Rational,
-    Scale, SymbolStyle, Voicing,
+    analyze_chord_in_key, analyze_voice_leading, detect_chords, find_key, voice_lead_progression,
+    Chord, Fretboard, Key, Meter, Pitch, Rational, Scale, SymbolStyle, VoiceLeadConfig, Voicing,
+    VoicingStyle,
 };
 use amadeus_io::{encode_lilypond, encode_midi_bytes, encode_musicxml, encode_wav_bytes, MidiOptions};
 use serde::Serialize;
@@ -193,4 +194,46 @@ pub fn scale_to_lilypond(spec: &str, octave: i16, bpm: u16) -> Result<String, Js
     let scale = Scale::parse(spec).map_err(to_js_err)?;
     let tl = scale_to_timeline(&scale, octave, true);
     Ok(encode_lilypond(&tl, &scale.to_string(), Meter::COMMON, bpm))
+}
+
+#[wasm_bindgen(js_name = "voiceLeadProgression")]
+pub fn voice_lead_progression_js(symbols: Vec<String>, style: &str) -> Result<JsValue, JsValue> {
+    let chords: Vec<Chord> = symbols
+        .iter()
+        .map(|s| s.parse())
+        .collect::<Result<_, _>>()
+        .map_err(to_js_err)?;
+    let cfg = match style.to_ascii_lowercase().as_str() {
+        "rootless" => VoiceLeadConfig::rootless(),
+        "satb" => VoiceLeadConfig::satb(),
+        "close" => VoiceLeadConfig { style: VoicingStyle::Close, ..Default::default() },
+        "drop3" => VoiceLeadConfig { style: VoicingStyle::Drop3, ..Default::default() },
+        "shell" => VoiceLeadConfig { style: VoicingStyle::Shell37PlusBass, ..Default::default() },
+        "quartal" => VoiceLeadConfig { style: VoicingStyle::Quartal, ..Default::default() },
+        _ => VoiceLeadConfig::default(),
+    };
+    let res = voice_lead_progression(&chords, &cfg).map_err(to_js_err)?;
+    serde_wasm_bindgen::to_value(&res).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "guitarFingerings")]
+pub fn guitar_fingerings_js(symbol: &str, octave: i16, drop2: bool) -> Result<JsValue, JsValue> {
+    let chord: Chord = symbol.parse().map_err(to_js_err)?;
+    let mut v = Voicing::from_chord(&chord, octave).map_err(to_js_err)?.close();
+    if drop2 && v.len() >= 4 {
+        v = v.drop2().map_err(to_js_err)?;
+    }
+    let shapes = Fretboard::guitar_standard().find_voicings(&v, 4, false);
+    serde_wasm_bindgen::to_value(&shapes).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "findKey")]
+pub fn find_key_js(pitches: Vec<String>) -> Result<JsValue, JsValue> {
+    let weighted: Vec<(Pitch, f64)> = pitches
+        .iter()
+        .map(|s| s.parse::<Pitch>().map(|p| (p, 1.0)))
+        .collect::<Result<_, _>>()
+        .map_err(to_js_err)?;
+    let estimates = find_key(&weighted);
+    serde_wasm_bindgen::to_value(&estimates[..estimates.len().min(6)]).map_err(to_js_err)
 }

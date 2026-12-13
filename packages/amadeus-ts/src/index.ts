@@ -4,6 +4,8 @@ import init, {
   chordToMusicXml,
   chordToWav,
   detectChords,
+  findKey,
+  guitarFingerings,
   parseChord,
   parseScale,
   progressionToMidi,
@@ -11,6 +13,7 @@ import init, {
   renderProgressionPcm,
   renderScalePcm,
   scaleToLilypond,
+  voiceLeadProgression,
 } from "../pkg/amadeus_wasm.js";
 
 export interface ChordInfo {
@@ -103,6 +106,8 @@ export {
   chordToMusicXml,
   chordToWav,
   detectChords,
+  findKey,
+  guitarFingerings,
   parseChord,
   parseScale,
   progressionToMidi,
@@ -110,4 +115,5 @@ export {
   renderProgressionPcm,
   renderScalePcm,
   scaleToLilypond,
+  voiceLeadProgression,
 };

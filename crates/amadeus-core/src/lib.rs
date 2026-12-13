@@ -6,8 +6,10 @@
 #![forbid(unsafe_code)]
 
 pub mod chords;
+pub mod counterpoint;
 pub mod error;
 pub mod harmony;
+pub mod instrument;
 pub mod keys;
 pub mod pcset;
 pub mod pitch;
@@ -19,12 +21,14 @@ pub mod voicing;
 pub use chords::{
     detect_chords, Alteration, Chord, ChordMatch, ChordQuality, Extension, Omission, SymbolStyle,
 };
+pub use counterpoint::{voice_lead_progression, VoiceLeadConfig, VoicedProgression, VoicingStyle};
 pub use error::TheoryError;
 pub use harmony::{
     analyze_chord_in_key, detect_cadence, CadenceKind, ChordAnalysis, HarmonicFunction,
     RomanNumeral,
 };
-pub use keys::{Key, KeyMode};
+pub use instrument::{check_piano_ergonomics, Fretboard, FretboardVoicing, PianoErgonomics};
+pub use keys::{find_key, Key, KeyEstimate, KeyMode};
 pub use pcset::PCSet;
 pub use pitch::{Interval, Pitch, SpelledPitchClass, SpellingPreference};
 pub use rhythm::{Meter, MetricPosition, Rational, TimedEvent, Timeline};

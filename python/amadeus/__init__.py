@@ -8,8 +8,11 @@ from ._native import (
     analyze_chord_in_key,
     analyze_voice_leading,
     detect_chords,
+    find_key,
+    guitar_fingerings,
     play_progression,
     progression_to_midi,
+    voice_lead,
 )
 
 __all__ = [
@@ -22,6 +25,9 @@ __all__ = [
     "analyze_chord_in_key",
     "analyze_voice_leading",
     "detect_chords",
+    "find_key",
+    "guitar_fingerings",
     "play_progression",
     "progression_to_midi",
+    "voice_lead",
 ]

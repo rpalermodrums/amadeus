@@ -6,9 +6,10 @@ use amadeus_audio::{
 };
 use amadeus_core::{
     analyze_chord_in_key as core_analyze_chord, analyze_voice_leading as core_analyze_vl,
-    detect_chords as core_detect_chords, Chord as CoreChord, Interval as CoreInterval,
-    Key as CoreKey, Meter, Pitch as CorePitch, Rational, Scale as CoreScale, SymbolStyle,
-    Voicing as CoreVoicing,
+    detect_chords as core_detect_chords, find_key as core_find_key,
+    voice_lead_progression as core_voice_lead, Chord as CoreChord, Fretboard,
+    Interval as CoreInterval, Key as CoreKey, Meter, Pitch as CorePitch, Rational,
+    Scale as CoreScale, SymbolStyle, VoiceLeadConfig, Voicing as CoreVoicing, VoicingStyle,
 };
 use amadeus_io::{
     encode_lilypond, encode_midi_bytes, encode_musicxml, encode_wav_bytes, MidiOptions,
@@ -492,6 +493,61 @@ pub fn progression_to_midi<'py>(
     Ok(PyBytes::new(py, &bytes))
 }
 
+#[pyfunction]
+#[pyo3(signature = (symbols, style="rootless"))]
+pub fn voice_lead(symbols: Vec<String>, style: &str) -> PyResult<Vec<Vec<String>>> {
+    let chords: Vec<CoreChord> = symbols
+        .iter()
+        .map(|s| s.parse())
+        .collect::<Result<_, _>>()
+        .map_err(to_py_err)?;
+    let cfg = match style.to_ascii_lowercase().as_str() {
+        "rootless" => VoiceLeadConfig::rootless(),
+        "satb" => VoiceLeadConfig::satb(),
+        "close" => VoiceLeadConfig { style: VoicingStyle::Close, ..Default::default() },
+        "drop3" => VoiceLeadConfig { style: VoicingStyle::Drop3, ..Default::default() },
+        "shell" => VoiceLeadConfig { style: VoicingStyle::Shell37PlusBass, ..Default::default() },
+        "quartal" => VoiceLeadConfig { style: VoicingStyle::Quartal, ..Default::default() },
+        _ => VoiceLeadConfig::default(),
+    };
+    let res = core_voice_lead(&chords, &cfg).map_err(to_py_err)?;
+    Ok(res
+        .voicings
+        .into_iter()
+        .map(|v| v.pitches().iter().map(|p| p.to_string()).collect())
+        .collect())
+}
+
+#[pyfunction]
+#[pyo3(signature = (symbol, octave=3, drop2=true))]
+pub fn guitar_fingerings(symbol: &str, octave: i16, drop2: bool) -> PyResult<Vec<String>> {
+    let chord: CoreChord = symbol.parse().map_err(to_py_err)?;
+    let mut v = CoreVoicing::from_chord(&chord, octave).map_err(to_py_err)?.close();
+    if drop2 && v.len() >= 4 {
+        v = v.drop2().map_err(to_py_err)?;
+    }
+    Ok(Fretboard::guitar_standard()
+        .find_voicings(&v, 4, false)
+        .into_iter()
+        .take(8)
+        .map(|f| f.chord_box)
+        .collect())
+}
+
+#[pyfunction]
+pub fn find_key(pitches: Vec<String>) -> PyResult<Vec<(String, f64)>> {
+    let weighted: Vec<(CorePitch, f64)> = pitches
+        .iter()
+        .map(|s| s.parse::<CorePitch>().map(|p| (p, 1.0)))
+        .collect::<Result<_, _>>()
+        .map_err(to_py_err)?;
+    Ok(core_find_key(&weighted)
+        .into_iter()
+        .take(6)
+        .map(|e| (e.key.to_string(), e.correlation))
+        .collect())
+}
+
 /// Register all `amadeus` classes and functions onto any PyO3 module (reusable by `barry-py`!).
 pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyInterval>()?;
@@ -505,6 +561,9 @@ pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(analyze_voice_leading, m)?)?;
     m.add_function(wrap_pyfunction!(play_progression, m)?)?;
     m.add_function(wrap_pyfunction!(progression_to_midi, m)?)?;
+    m.add_function(wrap_pyfunction!(voice_lead, m)?)?;
+    m.add_function(wrap_pyfunction!(guitar_fingerings, m)?)?;
+    m.add_function(wrap_pyfunction!(find_key, m)?)?;
     Ok(())
 }
 
