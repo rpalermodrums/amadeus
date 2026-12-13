@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust-and-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install Linux ALSA headers for rodio/cpal
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Test workspace
+        run: cargo test --workspace
+      - name: Verify WASM target
+        run: cargo check --target wasm32-unknown-unknown -p amadeus-wasm
+      - name: Verify SF2 feature
+        run: cargo check -p amadeus-audio --no-default-features --features sf2

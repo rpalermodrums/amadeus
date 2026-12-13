@@ -1,0 +1,235 @@
+//! Musical audition renderer with swing microtiming, chord strum, melody boost, and voice masking.
+
+use amadeus_core::{Chord, EqualTemperament, Rational, Scale, TimedEvent, Timeline, TuningSystem};
+use amadeus_io::{apply_swing_qn, NoteEvent};
+use serde::{Deserialize, Serialize};
+
+use crate::synth::{mix_voice, soft_limit, SynthPatch};
+
+/// Interleaved stereo floating-point PCM buffer (`L, R, L, R...`).
+#[derive(Debug, Clone)]
+pub struct StereoBuffer {
+    pub sample_rate: u32,
+    pub samples: Vec<f32>,
+}
+
+impl StereoBuffer {
+    pub fn duration_seconds(&self) -> f64 {
+        (self.samples.len() / 2) as f64 / self.sample_rate as f64
+    }
+
+    pub fn rms(&self) -> f32 {
+        if self.samples.is_empty() {
+            return 0.0;
+        }
+        let sum: f32 = self.samples.iter().map(|&s| s * s).sum();
+        (sum / self.samples.len() as f32).sqrt()
+    }
+}
+
+/// Configuration for immediate ear auditioning.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuditionConfig {
+    pub bpm: f64,
+    /// Eighth-note swing ratio (`0.50` = straight, `0.62` = classic jazz swing).
+    pub swing_ratio: f64,
+    /// Subtle upward arpeggiation roll across simultaneous chord tones (milliseconds).
+    pub strum_ms: f64,
+    /// Extra gain (dB) applied to the highest simultaneous voice (melody clarity).
+    pub melody_boost_db: f64,
+    /// Optional per-voice mute/solo mask (`Some(vec![true, false, false, true])` solos outer voices).
+    pub voice_mask: Option<Vec<bool>>,
+    pub sample_rate: u32,
+    pub tail_seconds: f64,
+    pub patch: SynthPatch,
+}
+
+impl Default for AuditionConfig {
+    fn default() -> Self {
+        Self {
+            bpm: 120.0,
+            swing_ratio: 0.5,
+            strum_ms: 18.0,
+            melody_boost_db: 2.0,
+            voice_mask: None,
+            sample_rate: 44_100,
+            tail_seconds: 0.65,
+            patch: SynthPatch::ElectricPiano,
+        }
+    }
+}
+
+impl AuditionConfig {
+    pub fn jazz() -> Self {
+        Self {
+            bpm: 144.0,
+            swing_ratio: 0.62,
+            strum_ms: 20.0,
+            melody_boost_db: 2.5,
+            ..Default::default()
+        }
+    }
+}
+
+/// Render an arbitrary `Timeline<NoteEvent>` into stereo PCM using the supplied tuning system.
+pub fn render_timeline(
+    timeline: &Timeline<NoteEvent>,
+    config: &AuditionConfig,
+    tuning: &dyn TuningSystem,
+) -> StereoBuffer {
+    let bpm = config.bpm.clamp(20.0, 400.0);
+    let sec_per_qn = 60.0 / bpm;
+    let total_qn = apply_swing_qn(timeline.total_duration().to_f64(), config.swing_ratio);
+    let total_sec = (total_qn * sec_per_qn + config.tail_seconds).max(0.25);
+    let total_frames = (total_sec * config.sample_rate as f64).ceil() as usize;
+    let mut samples = vec![0.0_f32; total_frames * 2];
+
+    // Group simultaneous onsets so we can apply gentle strum and top-voice melody boost
+    let events = timeline.events();
+    let mut i = 0;
+    while i < events.len() {
+        let onset = events[i].onset;
+        let mut j = i + 1;
+        while j < events.len() && events[j].onset == onset {
+            j += 1;
+        }
+        let mut group: Vec<&TimedEvent<NoteEvent>> = events[i..j].iter().collect();
+        group.sort_by_key(|e| e.value.pitch);
+
+        let group_len = group.len();
+        let strum_sec = (config.strum_ms.max(0.0)) / 1000.0;
+        let melody_mult = 10.0_f32.powf((config.melody_boost_db as f32) / 20.0);
+
+        for (rank, ev) in group.into_iter().enumerate() {
+            if let Some(mask) = &config.voice_mask {
+                if !mask.get(ev.value.voice_index).copied().unwrap_or(true) {
+                    continue;
+                }
+            }
+            let start_qn = apply_swing_qn(ev.onset.to_f64(), config.swing_ratio);
+            let end_qn = apply_swing_qn(ev.end().to_f64(), config.swing_ratio);
+            let start_sec = start_qn * sec_per_qn + rank as f64 * strum_sec;
+            let dur_sec = ((end_qn - start_qn) * sec_per_qn).max(0.05);
+            let freq = tuning.freq_hz(ev.value.pitch);
+
+            let mut gain = (ev.value.velocity as f32 / 127.0) * 0.24;
+            if group_len > 1 && rank + 1 == group_len {
+                gain *= melody_mult;
+            }
+            // Piano-bench stereo image: lower notes slightly left, upper notes slightly right
+            let pan = ((ev.value.pitch.semitones() as f32 - 48.0) / 36.0).clamp(-0.55, 0.55);
+
+            mix_voice(
+                &mut samples,
+                config.sample_rate,
+                start_sec,
+                dur_sec,
+                freq,
+                gain,
+                pan,
+                config.patch,
+            );
+        }
+        i = j;
+    }
+
+    soft_limit(&mut samples);
+    StereoBuffer {
+        sample_rate: config.sample_rate,
+        samples,
+    }
+}
+
+/// Build a playable `Timeline<NoteEvent>` for a single `Chord`.
+pub fn chord_to_timeline(chord: &Chord, root_octave: i16, beats: Rational) -> Timeline<NoteEvent> {
+    let pitches = chord.default_voicing(root_octave);
+    let events = pitches
+        .into_iter()
+        .enumerate()
+        .map(|(idx, p)| TimedEvent::new(Rational::ZERO, beats, NoteEvent::new(p, 96).with_voice(idx)))
+        .collect();
+    Timeline::from_events(events)
+}
+
+/// Render a single chord directly to stereo PCM.
+pub fn render_chord(chord: &Chord, root_octave: i16, beats: Rational, config: &AuditionConfig) -> StereoBuffer {
+    let tl = chord_to_timeline(chord, root_octave, beats);
+    render_timeline(&tl, config, &EqualTemperament::default())
+}
+
+/// Build an ascending-then-descending eighth-note `Timeline<NoteEvent>` for a `Scale`.
+pub fn scale_to_timeline(scale: &Scale, start_octave: i16, include_descending: bool) -> Timeline<NoteEvent> {
+    let mut seq = scale.one_octave(start_octave);
+    if include_descending && seq.len() > 1 {
+        let mut desc = seq[..seq.len() - 1].to_vec();
+        desc.reverse();
+        seq.extend(desc);
+    }
+    let step = Rational::EIGHTH;
+    let events = seq
+        .into_iter()
+        .enumerate()
+        .map(|(idx, p)| {
+            let onset = Rational::from_int(idx as i64) * step;
+            let vel = if idx % 2 == 0 { 102 } else { 86 };
+            TimedEvent::new(onset, step, NoteEvent::new(p, vel))
+        })
+        .collect();
+    Timeline::from_events(events)
+}
+
+/// Render a scale ascending (and optionally descending) to stereo PCM.
+pub fn render_scale(
+    scale: &Scale,
+    start_octave: i16,
+    include_descending: bool,
+    config: &AuditionConfig,
+) -> StereoBuffer {
+    let tl = scale_to_timeline(scale, start_octave, include_descending);
+    render_timeline(&tl, config, &EqualTemperament::default())
+}
+
+/// Build a chord progression `Timeline<NoteEvent>`.
+pub fn progression_to_timeline(
+    chords: &[Chord],
+    root_octave: i16,
+    beats_per_chord: Rational,
+) -> Timeline<NoteEvent> {
+    let mut events = Vec::new();
+    for (ci, chord) in chords.iter().enumerate() {
+        let onset = Rational::from_int(ci as i64) * beats_per_chord;
+        for (vi, p) in chord.default_voicing(root_octave).into_iter().enumerate() {
+            events.push(TimedEvent::new(
+                onset,
+                beats_per_chord,
+                NoteEvent::new(p, 92).with_voice(vi),
+            ));
+        }
+    }
+    Timeline::from_events(events)
+}
+
+/// Render a chord progression directly to stereo PCM.
+pub fn render_progression(
+    chords: &[Chord],
+    root_octave: i16,
+    beats_per_chord: Rational,
+    config: &AuditionConfig,
+) -> StereoBuffer {
+    let tl = progression_to_timeline(chords, root_octave, beats_per_chord);
+    render_timeline(&tl, config, &EqualTemperament::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renders_audible_non_clipping_chord() {
+        let chord: Chord = "Cmaj9#11".parse().unwrap();
+        let buf = render_chord(&chord, 3, Rational::from_int(2), &AuditionConfig::default());
+        assert!(buf.duration_seconds() > 1.0);
+        assert!(buf.rms() > 0.05, "expected audible RMS, got {}", buf.rms());
+        assert!(buf.samples.iter().all(|&s| s.abs() <= 1.0));
+    }
+}

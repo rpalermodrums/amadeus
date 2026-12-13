@@ -1,0 +1,21 @@
+[package]
+name = "amadeus-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust zero-asset Rhodes/piano audition synth, optional SF2, and cross-platform playback"
+
+[features]
+default = ["playback"]
+playback = ["dep:rodio"]
+sf2 = ["dep:rustysynth"]
+
+[dependencies]
+amadeus-core.workspace = true
+amadeus-io.workspace = true
+rustysynth = { workspace = true, optional = true }
+serde.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rodio = { workspace = true, optional = true }

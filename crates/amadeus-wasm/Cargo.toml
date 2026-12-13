@@ -1,0 +1,18 @@
+[package]
+name = "amadeus-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "WebAssembly bindings for amadeus (music theory, MIDI/notation, and PCM audio synthesis)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+amadeus-core.workspace = true
+amadeus-io.workspace = true
+amadeus-audio = { path = "../amadeus-audio", default-features = false }
+js-sys.workspace = true
+serde.workspace = true
+serde-wasm-bindgen.workspace = true
+wasm-bindgen.workspace = true

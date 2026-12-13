@@ -1,0 +1,15 @@
+target/
+Cargo.lock
+*.wav
+*.mid
+*.musicxml
+*.ly
+.DS_Store
+dist/
+pkg/
+node_modules/
+__pycache__/
+*.py[cod]
+*.so
+*.dylib
+.venv/

@@ -1,0 +1,17 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "amadeus-music"
+version = "0.1.0"
+description = "Algebraic, enharmonic-exact general music theory core with MIDI, notation, and immediate audio playback"
+requires-python = ">=3.11"
+license = { text = "MIT OR Apache-2.0" }
+authors = [{ name = "Ryan Palermo", email = "ryan@ryanpalermo.dev" }]
+
+[tool.maturin]
+manifest-path = "crates/amadeus-py/Cargo.toml"
+module-name = "amadeus._native"
+python-source = "python"
+features = ["pyo3/extension-module"]

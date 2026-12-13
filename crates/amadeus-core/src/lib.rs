@@ -1,0 +1,36 @@
+//! `amadeus-core` — Algebraic, enharmonic-exact general music theory core.
+//!
+//! Pure Rust with zero OS or FFI dependencies; compiles identically to native
+//! targets and `wasm32-unknown-unknown`.
+
+#![forbid(unsafe_code)]
+
+pub mod chords;
+pub mod error;
+pub mod harmony;
+pub mod keys;
+pub mod pcset;
+pub mod pitch;
+pub mod rhythm;
+pub mod scales;
+pub mod tuning;
+pub mod voicing;
+
+pub use chords::{
+    detect_chords, Alteration, Chord, ChordMatch, ChordQuality, Extension, Omission, SymbolStyle,
+};
+pub use error::TheoryError;
+pub use harmony::{
+    analyze_chord_in_key, detect_cadence, CadenceKind, ChordAnalysis, HarmonicFunction,
+    RomanNumeral,
+};
+pub use keys::{Key, KeyMode};
+pub use pcset::PCSet;
+pub use pitch::{Interval, Pitch, SpelledPitchClass, SpellingPreference};
+pub use rhythm::{Meter, MetricPosition, Rational, TimedEvent, Timeline};
+pub use scales::{detect_scales, Scale, ScaleMatch, ScaleSpec};
+pub use tuning::{EqualTemperament, FiveLimitJI, Pythagorean, TuningSystem};
+pub use voicing::{
+    analyze_voice_leading, apply_neo_riemannian, LowIntervalProfile, LowIntervalViolation,
+    NeoRiemannianOp, VoiceLeadingReport, Voicing,
+};

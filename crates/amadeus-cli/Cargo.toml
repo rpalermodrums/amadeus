@@ -1,0 +1,16 @@
+[package]
+name = "amadeus-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Instant terminal theory inspection and audio auditioning for amadeus"
+
+[[bin]]
+name = "amadeus"
+path = "src/main.rs"
+
+[dependencies]
+amadeus-audio.workspace = true
+amadeus-core.workspace = true
+amadeus-io.workspace = true
+clap.workspace = true

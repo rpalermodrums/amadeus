@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/amadeus-core",
+    "crates/amadeus-io",
+    "crates/amadeus-audio",
+    "crates/amadeus-cli",
+    "crates/amadeus-wasm",
+]
+exclude = [
+    "crates/amadeus-py",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["Ryan Palermo <ryan@ryanpalermo.dev>"]
+repository = "https://github.com/rpalermodrums/amadeus"
+description = "Algebraic, enharmonic-exact general music theory core with MIDI/notation/audio auditioning"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+proptest = "1"
+midly = "0.5"
+hound = "3.5"
+rodio = { version = "0.20", default-features = false }
+rustysynth = "1.3"
+clap = { version = "4", features = ["derive"] }
+wasm-bindgen = "0.2"
+serde-wasm-bindgen = "0.6"
+js-sys = "0.3"
+amadeus-core = { path = "crates/amadeus-core" }
+amadeus-io = { path = "crates/amadeus-io" }
+amadeus-audio = { path = "crates/amadeus-audio" }

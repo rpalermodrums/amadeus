@@ -1,0 +1,16 @@
+[package]
+name = "amadeus-py"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Python bindings (PyO3 + Maturin abi3-py311) for amadeus"
+
+[lib]
+name = "amadeus_py"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+amadeus-core = { path = "../amadeus-core" }
+amadeus-io = { path = "../amadeus-io" }
+amadeus-audio = { path = "../amadeus-audio" }
+pyo3 = { version = "0.24", features = ["abi3-py311"] }

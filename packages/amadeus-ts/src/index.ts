@@ -1,0 +1,113 @@
+import init, {
+  analyzeChordInKey,
+  analyzeVoiceLeading,
+  chordToMusicXml,
+  chordToWav,
+  detectChords,
+  parseChord,
+  parseScale,
+  progressionToMidi,
+  renderChordPcm,
+  renderProgressionPcm,
+  renderScalePcm,
+  scaleToLilypond,
+} from "../pkg/amadeus_wasm.js";
+
+export interface ChordInfo {
+  symbol: string;
+  unicode: string;
+  notes: string[];
+  intervals: string[];
+  guide_tones: string[];
+  tensions: string[];
+  pcset: number[];
+  default_voicing: string[];
+}
+
+export interface ScaleInfo {
+  name: string;
+  notes: string[];
+  intervals: string[];
+  pcset: number[];
+}
+
+export interface PlayOptions {
+  octave?: number;
+  bpm?: number;
+  swing?: number;
+  beatsPerChord?: number;
+  piano?: boolean;
+  audioContext?: AudioContext;
+}
+
+let initialized = false;
+
+export async function initAmadeus(wasmInput?: RequestInfo | URL | BufferSource): Promise<void> {
+  if (!initialized) {
+    await init(wasmInput);
+    initialized = true;
+  }
+}
+
+export function playInterleavedStereoPcm(
+  pcm: Float32Array,
+  sampleRate = 44100,
+  ctx?: AudioContext,
+): Promise<void> {
+  const audioCtx = ctx ?? new AudioContext({ sampleRate });
+  const frames = Math.floor(pcm.length / 2);
+  const buffer = audioCtx.createBuffer(2, frames, sampleRate);
+  const left = buffer.getChannelData(0);
+  const right = buffer.getChannelData(1);
+  for (let i = 0; i < frames; i++) {
+    left[i] = pcm[i * 2];
+    right[i] = pcm[i * 2 + 1];
+  }
+  const source = audioCtx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(audioCtx.destination);
+  return new Promise((resolve) => {
+    source.onended = () => resolve();
+    source.start();
+  });
+}
+
+export async function playChord(symbol: string, opts: PlayOptions = {}): Promise<void> {
+  await initAmadeus();
+  const pcm = renderChordPcm(symbol, opts.octave ?? 3, opts.bpm ?? 120, opts.piano ?? false);
+  await playInterleavedStereoPcm(pcm, 44100, opts.audioContext);
+}
+
+export async function playProgression(symbols: string[], opts: PlayOptions = {}): Promise<void> {
+  await initAmadeus();
+  const pcm = renderProgressionPcm(
+    symbols,
+    opts.octave ?? 3,
+    opts.beatsPerChord ?? 2,
+    opts.bpm ?? 140,
+    opts.swing ?? 0.62,
+    opts.piano ?? false,
+  );
+  await playInterleavedStereoPcm(pcm, 44100, opts.audioContext);
+}
+
+export async function playScale(spec: string, opts: PlayOptions = {}): Promise<void> {
+  await initAmadeus();
+  const pcm = renderScalePcm(spec, opts.octave ?? 4, opts.bpm ?? 160, opts.swing ?? 0.58);
+  await playInterleavedStereoPcm(pcm, 44100, opts.audioContext);
+}
+
+export {
+  analyzeChordInKey,
+  analyzeVoiceLeading,
+  chordToMusicXml,
+  chordToWav,
+  detectChords,
+  parseChord,
+  parseScale,
+  progressionToMidi,
+  renderChordPcm,
+  renderProgressionPcm,
+  renderScalePcm,
+  scaleToLilypond,
+};
