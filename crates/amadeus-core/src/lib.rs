@@ -15,6 +15,7 @@ pub mod pcset;
 pub mod pitch;
 pub mod rhythm;
 pub mod scales;
+pub mod score_analysis;
 pub mod tuning;
 pub mod voicing;
 
@@ -33,6 +34,12 @@ pub use pcset::PCSet;
 pub use pitch::{Interval, Pitch, SpelledPitchClass, SpellingPreference};
 pub use rhythm::{Meter, MetricPosition, Rational, TimedEvent, Timeline};
 pub use scales::{detect_scales, Scale, ScaleMatch, ScaleSpec};
+pub use score_analysis::{
+    analyze_notes_full, analyze_progression_full, berklee_chord_scale_name,
+    neo_riemannian_shortest_path, segment_notes_to_chords, summarize_non_chord_tones,
+    tonnetz_histogram, tymoczko_voice_leading_distance, AmadeusParsimony, NctSummary,
+    NeoRiemannianPath, NonChordToneKind, ScoreChordSpan, ScoreHarmonyReport, TriadNode,
+};
 pub use tuning::{EqualTemperament, FiveLimitJI, Pythagorean, TuningSystem};
 pub use voicing::{
     analyze_voice_leading, apply_neo_riemannian, LowIntervalProfile, LowIntervalViolation,

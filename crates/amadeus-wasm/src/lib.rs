@@ -5,12 +5,14 @@ use amadeus_audio::{
     render_timeline, scale_to_timeline, AuditionConfig, SynthPatch,
 };
 use amadeus_core::{
-    analyze_chord_in_key, analyze_voice_leading, detect_cadence, detect_chords, find_key,
-    voice_lead_progression, Chord, EqualTemperament, Fretboard, Key, Meter, Pitch, Rational, Scale,
-    SymbolStyle, TimedEvent, Timeline, VoiceLeadConfig, Voicing, VoicingStyle,
+    analyze_chord_in_key, analyze_notes_full, analyze_voice_leading, detect_cadence, detect_chords,
+    find_key, neo_riemannian_shortest_path, voice_lead_progression, Chord, EqualTemperament,
+    Fretboard, Key, Meter, Pitch, Rational, Scale, SymbolStyle, TimedEvent, Timeline,
+    VoiceLeadConfig, Voicing, VoicingStyle,
 };
 use amadeus_io::{
-    encode_lilypond, encode_midi_bytes, encode_musicxml, encode_wav_bytes, MidiOptions, NoteEvent,
+    decode_midi_pitched, decode_musicxml, encode_lilypond, encode_midi_bytes, encode_musicxml,
+    encode_wav_bytes, MidiOptions, NoteEvent,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -392,4 +394,29 @@ pub fn analyze_progression_in_key_js(symbols: Vec<String>, key_str: &str) -> Res
         })
         .collect();
     serde_wasm_bindgen::to_value(&rows).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "neoRiemannianPath")]
+pub fn neo_riemannian_path_js(from_chord: &str, to_chord: &str) -> Result<JsValue, JsValue> {
+    let a: Chord = from_chord.parse().map_err(to_js_err)?;
+    let b: Chord = to_chord.parse().map_err(to_js_err)?;
+    serde_wasm_bindgen::to_value(&neo_riemannian_shortest_path(&a, &b)).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "analyzeScoreMidi")]
+pub fn analyze_score_midi_js(bytes: &[u8], window_beats: Option<u32>) -> Result<JsValue, JsValue> {
+    let (_, tl) = decode_midi_pitched(bytes).map_err(to_js_err)?;
+    let pitch_tl = tl.map_values(|n| n.pitch);
+    let win = Rational::from_int(window_beats.unwrap_or(2).clamp(1, 8) as i64);
+    let (_, report) = analyze_notes_full(&pitch_tl, win, None);
+    serde_wasm_bindgen::to_value(&report).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "analyzeScoreMusicXml")]
+pub fn analyze_score_musicxml_js(xml: &str, window_beats: Option<u32>) -> Result<JsValue, JsValue> {
+    let decoded = decode_musicxml(xml).map_err(to_js_err)?;
+    let pitch_tl = decoded.timeline.map_values(|n| n.pitch);
+    let win = Rational::from_int(window_beats.unwrap_or(2).clamp(1, 8) as i64);
+    let (_, report) = analyze_notes_full(&pitch_tl, win, None);
+    serde_wasm_bindgen::to_value(&report).map_err(to_js_err)
 }

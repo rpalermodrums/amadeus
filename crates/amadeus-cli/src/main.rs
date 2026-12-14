@@ -5,12 +5,14 @@ use amadeus_audio::{
     AuditionConfig, SynthPatch,
 };
 use amadeus_core::{
-    analyze_chord_in_key, detect_cadence, detect_chords, find_key, voice_lead_progression, Chord,
-    EqualTemperament, Fretboard, Key, Meter, Pitch, Rational, Scale, SymbolStyle, TimedEvent,
-    Timeline, VoiceLeadConfig, Voicing, VoicingStyle,
+    analyze_chord_in_key, analyze_notes_full, detect_cadence, detect_chords, find_key,
+    neo_riemannian_shortest_path, voice_lead_progression, Chord, EqualTemperament, Fretboard, Key,
+    Meter, Pitch, Rational, Scale, SymbolStyle, TimedEvent, Timeline, VoiceLeadConfig, Voicing,
+    VoicingStyle,
 };
 use amadeus_io::{
-    encode_lilypond, encode_midi_bytes, encode_musicxml, write_wav_file, MidiOptions, NoteEvent,
+    decode_midi_pitched, decode_musicxml, encode_lilypond, encode_midi_bytes, encode_musicxml,
+    write_wav_file, MidiOptions, NoteEvent,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -220,6 +222,17 @@ enum Command {
         pitches: Vec<String>,
         #[arg(long)]
         rootless: bool,
+    },
+    /// Analyze any Standard MIDI (`.mid`) or MusicXML (`.musicxml`/`.xml`) score: key, chords, Roman numerals, Tonnetz & NCTs
+    AnalyzeFile {
+        file: PathBuf,
+        #[arg(long, default_value_t = 2)]
+        window_beats: i64,
+    },
+    /// Find the shortest Neo-Riemannian PLR Tonnetz path between two chords
+    Tonnetz {
+        from: String,
+        to: String,
     },
 }
 
@@ -439,6 +452,87 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         m.bass_is_root
                     );
                 }
+            }
+        }
+        Command::AnalyzeFile { file, window_beats } => {
+            let ext = file
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let (label, bpm, tl) = if ext == "xml" || ext == "musicxml" {
+                let text = std::fs::read_to_string(&file)?;
+                let dec = decode_musicxml(&text)?;
+                (dec.title, dec.bpm, dec.timeline)
+            } else {
+                let bytes = std::fs::read(&file)?;
+                let (bpm, tl) = decode_midi_pitched(&bytes)?;
+                (file.display().to_string(), bpm, tl)
+            };
+            let pitch_tl = tl.map_values(|n| n.pitch);
+            let (_, report) = analyze_notes_full(
+                &pitch_tl,
+                Rational::from_int(window_beats.clamp(1, 8)),
+                None,
+            );
+            println!(
+                "Score: {} | Key: {} (r={:.2}) | {:.0} BPM | {} bars | {} chord spans",
+                label,
+                report.key_label,
+                report.key_correlation,
+                bpm,
+                report.total_bars,
+                report.spans.len()
+            );
+            println!(
+                "Parsimony: {}/{} diatonic | {} chromatic exceptions | {} Berklee chord-scales | Avg VL L1: {:.2} st",
+                report.parsimony.diatonic_count,
+                report.parsimony.total_chords,
+                report.parsimony.chromatic_exception_count,
+                report.parsimony.distinct_chord_scales.len(),
+                report.parsimony.avg_voice_leading_l1
+            );
+            for sp in &report.spans {
+                let ton = sp
+                    .tonnetz_from_prev
+                    .as_ref()
+                    .map(|p| p.ops.as_str())
+                    .unwrap_or("—");
+                let cad = sp
+                    .cadence_from_prev
+                    .map(|c| format!(" [{c:?}]"))
+                    .unwrap_or_default();
+                println!(
+                    "  Bar {:>2} ({:>4.1}b) {:<10} | {:<8} ({:<11}) | {:<22} | PLR {:<4} | VL {:>2}st{}",
+                    sp.bar_index + 1,
+                    sp.duration_beats,
+                    sp.chord_symbol,
+                    sp.roman_numeral,
+                    format!("{:?}", sp.function),
+                    sp.berklee_chord_scale,
+                    ton,
+                    sp.voice_leading_l1,
+                    cad
+                );
+            }
+        }
+        Command::Tonnetz { from, to } => {
+            let a: Chord = from.parse()?;
+            let b: Chord = to.parse()?;
+            match neo_riemannian_shortest_path(&a, &b) {
+                Some(p) => {
+                    println!(
+                        "Tonnetz: {} → {} | Path: {} (len {}) {}",
+                        p.from_triad,
+                        p.to_triad,
+                        p.ops,
+                        p.distance,
+                        p.named_compound
+                            .map(|n| format!("— {n}"))
+                            .unwrap_or_default()
+                    );
+                }
+                None => println!("No triadic Neo-Riemannian path for {from} → {to}."),
             }
         }
     }

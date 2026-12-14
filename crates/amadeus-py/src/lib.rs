@@ -7,6 +7,7 @@ use amadeus_audio::{
 use amadeus_core::{
     analyze_chord_in_key as core_analyze_chord, analyze_voice_leading as core_analyze_vl,
     detect_chords as core_detect_chords, find_key as core_find_key,
+    neo_riemannian_shortest_path as core_neo_riemannian_path,
     voice_lead_progression as core_voice_lead, Chord as CoreChord, Fretboard,
     Interval as CoreInterval, Key as CoreKey, Meter, Pitch as CorePitch, Rational,
     Scale as CoreScale, SymbolStyle, VoiceLeadConfig, Voicing as CoreVoicing, VoicingStyle,
@@ -548,6 +549,18 @@ pub fn find_key(pitches: Vec<String>) -> PyResult<Vec<(String, f64)>> {
         .collect())
 }
 
+#[pyfunction]
+pub fn neo_riemannian_path(
+    from_chord: &str,
+    to_chord: &str,
+) -> PyResult<Option<(String, String, String, usize, Option<String>)>> {
+    let a: CoreChord = from_chord.parse().map_err(to_py_err)?;
+    let b: CoreChord = to_chord.parse().map_err(to_py_err)?;
+    Ok(core_neo_riemannian_path(&a, &b).map(|p| {
+        (p.from_triad, p.to_triad, p.ops, p.distance, p.named_compound)
+    }))
+}
+
 /// Register all `amadeus` classes and functions onto any PyO3 module (reusable by `barry-py`!).
 pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyInterval>()?;
@@ -564,6 +577,7 @@ pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(voice_lead, m)?)?;
     m.add_function(wrap_pyfunction!(guitar_fingerings, m)?)?;
     m.add_function(wrap_pyfunction!(find_key, m)?)?;
+    m.add_function(wrap_pyfunction!(neo_riemannian_path, m)?)?;
     Ok(())
 }
 

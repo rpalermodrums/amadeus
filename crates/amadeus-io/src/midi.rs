@@ -239,6 +239,19 @@ pub fn decode_midi_bytes(bytes: &[u8]) -> Result<(f64, Timeline<NoteEvent>), IoE
     Ok((bpm, Timeline::from_events(events)))
 }
 
+/// Decode Standard MIDI File bytes filtering out GM percussion (channel 9 / MIDI Ch 10)
+/// for clean harmonic & melodic analysis.
+pub fn decode_midi_pitched(bytes: &[u8]) -> Result<(f64, Timeline<NoteEvent>), IoError> {
+    let (bpm, tl) = decode_midi_bytes(bytes)?;
+    let pitched: Vec<TimedEvent<NoteEvent>> = tl
+        .events()
+        .iter()
+        .filter(|e| e.value.channel != 9)
+        .cloned()
+        .collect();
+    Ok((bpm, Timeline::from_events(pitched)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
