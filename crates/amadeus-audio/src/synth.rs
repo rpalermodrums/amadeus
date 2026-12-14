@@ -54,9 +54,9 @@ pub fn mix_voice(
         SynthPatch::UprightBass => 0.24,
     };
     let attack_sec = match patch {
-        SynthPatch::UprightBass => 0.009,
-        SynthPatch::ElectricPiano => 0.005,
-        SynthPatch::WarmPiano => 0.004,
+        SynthPatch::UprightBass => 0.0035,
+        SynthPatch::ElectricPiano => 0.0045,
+        SynthPatch::WarmPiano => 0.0035,
     };
     let total_sec = dur_sec + release_sec;
 
@@ -417,20 +417,39 @@ pub fn mix_groove_drums(
 
     match groove {
         DrumGroove::Swing => {
+            let sw = swing_ratio.clamp(0.50, 0.72);
             for b in 0..num_beats {
+                let bar = b / 4;
                 let bib = b % 4;
                 let base_sec = b as f64 * spb;
-                let accent = if bib == 1 || bib == 3 { 1.02 } else { 0.82 };
-                mix_ride_hit(out, base_sec, accent, bib == 0, &mut rng);
+                // Subtle section-downbeat ride bloom on Bar 1 / 9 / 17 / 25!
+                let is_section_downbeat = bib == 0 && (bar % 8 == 0);
+                let accent = if is_section_downbeat {
+                    1.22
+                } else if bib == 1 || bib == 3 {
+                    1.04
+                } else {
+                    0.82
+                };
+                mix_ride_hit(out, base_sec, accent, bib == 0 && !is_section_downbeat, &mut rng);
                 if bib == 0 || bib == 2 {
-                    mix_kick(out, base_sec, if bib == 0 { 0.95 } else { 0.68 }, false);
+                    mix_kick(out, base_sec, if bib == 0 { 0.96 } else { 0.68 }, false);
                 }
                 if bib == 1 || bib == 3 {
-                    mix_hihat_chick(out, base_sec, 0.95, &mut rng);
+                    mix_hihat_chick(out, base_sec, 0.98, &mut rng);
                     mix_brush_swish(out, base_sec, 0.85, &mut rng);
-                    let skip_beat = b as f64 + swing_ratio.clamp(0.56, 0.66);
+                    let skip_beat = b as f64 + sw;
                     if skip_beat < total_beats {
-                        mix_ride_hit(out, skip_beat * spb, 0.58, true, &mut rng);
+                        mix_ride_hit(out, skip_beat * spb, 0.60, true, &mut rng);
+                        // Musical 4-bar & 8-bar jazz drummer phrasing:
+                        // Soft conversational snare comping touch on "and of 4" into new 4/8-bar periods!
+                        if bib == 3 && (bar % 4 == 3) {
+                            let setup_gain = if bar % 8 == 7 { 0.34 } else { 0.22 };
+                            mix_boombap_snare(out, skip_beat * spb, setup_gain, &mut rng);
+                            if bar % 8 == 7 {
+                                mix_kick(out, skip_beat * spb, 0.75, false);
+                            }
+                        }
                     }
                 }
             }
@@ -467,30 +486,31 @@ pub fn mix_groove_drums(
         }
         DrumGroove::BoomBap => {
             let num_bars = (total_beats / 4.0).ceil() as usize;
-            let sw = swing_ratio.clamp(0.58, 0.64);
+            let sw = swing_ratio.clamp(0.50, 0.72);
             for bar in 0..num_bars {
                 let b0 = bar as f64 * 4.0;
                 for beat in 0..4 {
                     let pos = b0 + beat as f64;
                     if pos < total_beats {
-                        mix_hihat_chick(out, pos * spb + 0.004, if beat % 2 == 0 { 0.78 } else { 0.54 }, &mut rng);
+                        mix_hihat_chick(out, pos * spb, if beat % 2 == 0 { 0.78 } else { 0.54 }, &mut rng);
                     }
                     let off = pos + sw;
                     if off < total_beats {
-                        mix_hihat_chick(out, off * spb + 0.006, 0.38, &mut rng);
+                        mix_hihat_chick(out, off * spb, 0.38, &mut rng);
                     }
                 }
-                // Warm dusty snare slightly laid-back (+9ms pocket) on beats 2 & 4
+                // Crisp dusty snare locked cleanly on beats 2 & 4 (+4ms pocket)
                 for &(sn_off, gain) in &[(1.0, 1.0_f32), (3.0, 0.94_f32)] {
                     let pos = b0 + sn_off;
                     if pos < total_beats {
-                        mix_boombap_snare(out, pos * spb + 0.009, gain, &mut rng);
+                        mix_boombap_snare(out, pos * spb + 0.004, gain, &mut rng);
                     }
                 }
+                // All syncopated kicks strictly locked to `sw` so Kick + Upright Bass + Rhodes Chops hit as ONE!
                 let kicks: &[(f64, f32)] = if bar % 2 == 0 {
-                    &[(0.0, 1.0), (1.0 + sw, 0.76), (2.5, 0.92)]
+                    &[(0.0, 1.0), (1.0 + sw, 0.78), (2.0 + sw, 0.92)]
                 } else {
-                    &[(0.0, 1.0), (0.0 + sw, 0.52), (2.0, 0.88), (2.0 + sw, 0.72)]
+                    &[(0.0, 1.0), (2.0, 0.88), (2.0 + sw, 0.72)]
                 };
                 for &(k_off, gain) in kicks {
                     let pos = b0 + k_off;

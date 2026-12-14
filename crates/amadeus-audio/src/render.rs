@@ -86,6 +86,16 @@ impl AuditionConfig {
     }
 }
 
+/// Apply swing mapping to a `Rational` beat position WITHOUT double-swinging true triplets!
+#[inline]
+fn swing_rational(r: Rational, swing_ratio: f64) -> f64 {
+    if r.den() % 3 == 0 {
+        r.to_f64()
+    } else {
+        apply_swing_qn(r.to_f64(), swing_ratio)
+    }
+}
+
 /// Render an arbitrary `Timeline<NoteEvent>` into stereo PCM using the supplied tuning system.
 pub fn render_timeline(
     timeline: &Timeline<NoteEvent>,
@@ -100,7 +110,8 @@ pub fn render_timeline(
     let total_frames = (total_sec * config.sample_rate as f64).ceil() as usize;
     let mut samples = vec![0.0_f32; total_frames * 2];
 
-    // Group simultaneous onsets so we can apply gentle strum and top-voice melody boost
+    // Group simultaneous onsets so we can apply gentle chord roll ONLY across comping voices
+    // without ever delaying the Upright Bass or Soloist!
     let events = timeline.events();
     let mut i = 0;
     while i < events.len() {
@@ -115,6 +126,7 @@ pub fn render_timeline(
         let group_len = group.len();
         let strum_sec = (config.strum_ms.max(0.0)) / 1000.0;
         let melody_mult = 10.0_f32.powf((config.melody_boost_db as f32) / 20.0);
+        let mut comp_rank = 0usize;
 
         for (rank, ev) in group.into_iter().enumerate() {
             if let Some(mask) = &config.voice_mask {
@@ -122,17 +134,29 @@ pub fn render_timeline(
                     continue;
                 }
             }
-            let start_qn = apply_swing_qn(ev.onset.to_f64(), config.swing_ratio);
-            let end_qn = apply_swing_qn(ev.end().to_f64(), config.swing_ratio);
-            // Tiny deterministic human micro-timing pocket (±3ms on comp/solo; bass stays dead-solid)
-            let micro_sec = if ev.value.voice_index == 0 {
-                0.0
+            let start_qn = swing_rational(ev.onset, config.swing_ratio);
+            let end_qn = swing_rational(ev.end(), config.swing_ratio);
+            let role_offset_sec = if config.upright_bass_voice0 {
+                match ev.value.voice_index {
+                    0 => 0.0, // Bass locked sample-accurately to drums!
+                    5 => {
+                        // Soloist sits in a consistent relaxed +4ms pocket, NEVER delayed by comping chord strum!
+                        let h = ((ev.onset.num().wrapping_mul(2654435761)) & 0xFF) as f64;
+                        0.004 + ((h / 255.0) - 0.5) * 0.004
+                    }
+                    _ => {
+                        // Crisp gentle chord roll ONLY across comping fingers (0, 5.5, 11, 16.5 ms)
+                        let r = comp_rank;
+                        comp_rank += 1;
+                        let comp_strum = strum_sec.min(0.006);
+                        r as f64 * comp_strum + 0.002
+                    }
+                }
             } else {
-                let h = ((ev.onset.num().wrapping_mul(2654435761) ^ (ev.value.voice_index as i64 * 17)) & 0xFF) as f64;
-                ((h / 255.0) - 0.5) * 0.006
+                rank as f64 * strum_sec
             };
-            let start_sec = (start_qn * sec_per_qn + rank as f64 * strum_sec + micro_sec).max(0.0);
-            let dur_sec = ((end_qn - start_qn) * sec_per_qn).max(0.05);
+            let start_sec = (start_qn * sec_per_qn + role_offset_sec).max(0.0);
+            let dur_sec = ((end_qn - start_qn) * sec_per_qn).max(0.045);
             let freq = tuning.freq_hz(ev.value.pitch);
 
             let mut gain = (ev.value.velocity as f32 / 127.0) * 0.24;
