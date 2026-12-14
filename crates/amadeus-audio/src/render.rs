@@ -117,7 +117,14 @@ pub fn render_timeline(
             }
             let start_qn = apply_swing_qn(ev.onset.to_f64(), config.swing_ratio);
             let end_qn = apply_swing_qn(ev.end().to_f64(), config.swing_ratio);
-            let start_sec = start_qn * sec_per_qn + rank as f64 * strum_sec;
+            // Tiny deterministic human micro-timing pocket (±3ms on comp/solo; bass stays dead-solid)
+            let micro_sec = if ev.value.voice_index == 0 {
+                0.0
+            } else {
+                let h = ((ev.onset.num().wrapping_mul(2654435761) ^ (ev.value.voice_index as i64 * 17)) & 0xFF) as f64;
+                ((h / 255.0) - 0.5) * 0.006
+            };
+            let start_sec = (start_qn * sec_per_qn + rank as f64 * strum_sec + micro_sec).max(0.0);
             let dur_sec = ((end_qn - start_qn) * sec_per_qn).max(0.05);
             let freq = tuning.freq_hz(ev.value.pitch);
 

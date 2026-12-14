@@ -173,14 +173,52 @@ pub fn mix_swing_drums(
         }
     };
 
+    let mix_kick_feather = |buf: &mut [f32], start_sec: f64, gain: f32| {
+        // Subtle acoustic jazz "feathered" bass drum on beats 1 & 3 (warm 58–95 Hz body thump)
+        let start_f = (start_sec * sr).round() as usize;
+        let dur_f = (0.14 * sr) as usize;
+        let end_f = (start_f + dur_f).min(buf_frames);
+        for f in start_f..end_f {
+            let t = (f - start_f) as f64 / sr;
+            let freq = 54.0 + 48.0 * (-t / 0.022).exp();
+            let env = if t < 0.004 { t / 0.004 } else { (-t / 0.048).exp() };
+            let s = ((TAU * freq * t).sin() * env) as f32 * gain * 0.085;
+            let idx = f * 2;
+            buf[idx] += s * 0.72;
+            buf[idx + 1] += s * 0.72;
+        }
+    };
+
+    let mix_brush_swish = |buf: &mut [f32], start_sec: f64, rng_fn: &mut dyn FnMut() -> f64| {
+        // Soft warm brushed-snare air swish on beats 2 & 4
+        let start_f = (start_sec * sr).round() as usize;
+        let dur_f = (0.12 * sr) as usize;
+        let end_f = (start_f + dur_f).min(buf_frames);
+        let mut lp = 0.0_f64;
+        for f in start_f..end_f {
+            let t = (f - start_f) as f64 / sr;
+            let n = rng_fn();
+            lp = lp + 0.28 * (n - lp);
+            let env = if t < 0.015 { t / 0.015 } else { (-((t - 0.015) / 0.045)).exp() };
+            let s = (lp * env) as f32 * 0.036;
+            let idx = f * 2;
+            buf[idx] += s * 0.78;
+            buf[idx + 1] += s * 0.64;
+        }
+    };
+
     for b in 0..num_beats {
         let beat_in_bar = b % 4;
         let base_sec = b as f64 * spb;
         // Classic jazz ride pattern: beat 1, beat 2, skip-beat 2&, beat 3, beat 4, skip-beat 4&
         let accent = if beat_in_bar == 1 || beat_in_bar == 3 { 1.05 } else { 0.85 };
         mix_ride_hit(out, base_sec, accent, &mut next_noise);
+        if beat_in_bar == 0 || beat_in_bar == 2 {
+            mix_kick_feather(out, base_sec, if beat_in_bar == 0 { 1.0 } else { 0.72 });
+        }
         if beat_in_bar == 1 || beat_in_bar == 3 {
             mix_hihat_chick(out, base_sec, &mut next_noise);
+            mix_brush_swish(out, base_sec, &mut next_noise);
             let skip_sec = (b as f64 + swing_ratio.clamp(0.55, 0.67)) * spb;
             if (b as f64 + swing_ratio) < total_beats {
                 mix_ride_hit(out, skip_sec, 0.62, &mut next_noise);
