@@ -86,11 +86,32 @@ impl AuditionConfig {
     }
 }
 
-/// Apply swing mapping to a `Rational` beat position WITHOUT double-swinging true triplets!
+/// Apply silky jazz double-time 16th feel (`54%` swing inside each half-beat) so 16th-note
+/// flurries flow smoothly while keeping every beat & half-beat dead-locked to the pocket.
 #[inline]
-fn swing_rational(r: Rational, swing_ratio: f64) -> f64 {
+fn double_time_16th_qn(qn: f64, swing_ratio: f64) -> f64 {
+    if swing_ratio <= 0.51 {
+        return qn;
+    }
+    let half_idx = (qn * 2.0).floor();
+    let sub = qn * 2.0 - half_idx; // 0.0..1.0 inside each eighth-note slot
+    let dt_ratio = 0.54;
+    let swung_sub = if sub <= 0.5 {
+        (sub / 0.5) * dt_ratio
+    } else {
+        dt_ratio + ((sub - 0.5) / 0.5) * (1.0 - dt_ratio)
+    };
+    (half_idx + swung_sub) * 0.5
+}
+
+/// Apply swing mapping to a `Rational` beat position WITHOUT double-swinging true triplets
+/// or lurching double-time 16th-note runs!
+#[inline]
+fn swing_rational(r: Rational, is_double_time_16th: bool, swing_ratio: f64) -> f64 {
     if r.den() % 3 == 0 {
         r.to_f64()
+    } else if is_double_time_16th {
+        double_time_16th_qn(r.to_f64(), swing_ratio)
     } else {
         apply_swing_qn(r.to_f64(), swing_ratio)
     }
@@ -134,8 +155,11 @@ pub fn render_timeline(
                     continue;
                 }
             }
-            let start_qn = swing_rational(ev.onset, config.swing_ratio);
-            let end_qn = swing_rational(ev.end(), config.swing_ratio);
+            let is_dt16 = ev.duration <= Rational::new(1, 4).unwrap()
+                && ev.onset.den() <= 4
+                && ev.end().den() <= 4;
+            let start_qn = swing_rational(ev.onset, is_dt16, config.swing_ratio);
+            let end_qn = swing_rational(ev.end(), is_dt16, config.swing_ratio);
             let role_offset_sec = if config.upright_bass_voice0 {
                 match ev.value.voice_index {
                     0 => 0.0, // Bass locked sample-accurately to drums!
