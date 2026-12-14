@@ -32,6 +32,11 @@ impl NoteEvent {
         self.voice_index = voice_index;
         self
     }
+
+    pub const fn with_channel(mut self, channel: u8) -> Self {
+        self.channel = channel;
+        self
+    }
 }
 
 /// Options controlling Standard MIDI File export.

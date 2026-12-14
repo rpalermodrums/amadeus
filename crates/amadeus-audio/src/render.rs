@@ -45,6 +45,14 @@ pub struct AuditionConfig {
     /// Optional separate lead instrument patch for `voice_index == 5` (e.g. `TenorSax`, `JazzGuitar`, `Vibraphone`),
     /// turning the trio into a realistic stereo Jazz Quartet with crystal-clear timbre separation!
     pub solo_patch: Option<SynthPatch>,
+    /// Optional per-voice instrument overrides `(voice_index, SynthPatch)` for multi-horn / multi-frontline
+    /// jazz ensembles (e.g. `5 => TenorSax`, `6 => MutedTrumpet`, `7 => JazzGuitar`).
+    #[serde(default)]
+    pub voice_patches: Vec<(usize, SynthPatch)>,
+    /// Optional per-voice stereo stage panning `(voice_index, pan in -1.0..=1.0)` for crystal-clear
+    /// left/right separation between contrapuntal front-line horns!
+    #[serde(default)]
+    pub voice_pans: Vec<(usize, f32)>,
     /// Optional subtle acoustic jazz ride cymbal + 2/4 hi-hat swing pulse.
     pub swing_drums: bool,
     /// Drum groove style when `swing_drums` is enabled.
@@ -69,6 +77,8 @@ impl Default for AuditionConfig {
             tail_seconds: 0.65,
             patch: SynthPatch::ElectricPiano,
             solo_patch: None,
+            voice_patches: Vec::new(),
+            voice_pans: Vec::new(),
             swing_drums: false,
             drum_groove: DrumGroove::Swing,
             min_total_beats: None,
@@ -149,6 +159,7 @@ pub fn render_timeline(
         group.sort_by_key(|e| e.value.pitch);
 
         let group_len = group.len();
+        let frontline_simul = group.iter().filter(|e| e.value.voice_index >= 5).count();
         let strum_sec = (config.strum_ms.max(0.0)) / 1000.0;
         let melody_mult = 10.0_f32.powf((config.melody_boost_db as f32) / 20.0);
         let mut comp_rank = 0usize;
@@ -167,14 +178,18 @@ pub fn render_timeline(
             let role_offset_sec = if config.upright_bass_voice0 {
                 match ev.value.voice_index {
                     0 => 0.0, // Bass locked sample-accurately to drums!
-                    5 => {
-                        // Expressive jazz soloist pocket:
-                        // - Fast double-time 16ths lock tightly (+2.5ms) so flurries never drag,
-                        // - Singing 8ths & syncopated upbeats relax warmly behind the ride (+6..+10ms Wynton Kelly pocket)!
-                        let h = ((ev.onset.num().wrapping_mul(2654435761)) & 0xFF) as f64;
-                        let jitter = ((h / 255.0) - 0.5) * 0.003;
+                    v if v >= 5 => {
+                        // Expressive jazz frontline pocket (with subtle ±2ms independent humanization per player
+                        // so 2-horn & 3-horn sections feel like live humans breathing together, NEVER robotic!):
+                        let h = ((ev
+                            .onset
+                            .num()
+                            .wrapping_mul(2654435761)
+                            .wrapping_add((v as i64).wrapping_mul(104_729)))
+                            & 0xFF) as f64;
+                        let jitter = ((h / 255.0) - 0.5) * 0.0036;
                         if is_dt16 {
-                            0.0025 + jitter * 0.4
+                            0.0025 + jitter * 0.45
                         } else if ev.value.velocity >= 96 {
                             // Accented "doo-DAT" upbeats & phrase peaks relax slightly for juicy swing layback!
                             0.0085 + jitter
@@ -198,31 +213,60 @@ pub fn render_timeline(
             let freq = tuning.freq_hz(ev.value.pitch);
 
             let mut gain = (ev.value.velocity as f32 / 127.0) * 0.24;
-            let voice_patch = if config.upright_bass_voice0 && ev.value.voice_index == 0 {
+            let explicit_patch = config
+                .voice_patches
+                .iter()
+                .find(|&&(vi, _)| vi == ev.value.voice_index)
+                .map(|&(_, p)| p);
+            let voice_patch = if let Some(p) = explicit_patch {
+                p
+            } else if config.upright_bass_voice0 && ev.value.voice_index == 0 {
                 SynthPatch::UprightBass
-            } else if ev.value.voice_index == 5 {
+            } else if ev.value.voice_index >= 5 {
                 config.solo_patch.unwrap_or(config.patch)
             } else {
                 config.patch
             };
+
+            let explicit_pan = config
+                .voice_pans
+                .iter()
+                .find(|&&(vi, _)| vi == ev.value.voice_index)
+                .map(|&(_, pan)| pan);
 
             let pan = if config.upright_bass_voice0 {
                 match ev.value.voice_index {
                     0 => {
                         // Upright bass: warm, centered, solid foundation
                         gain *= 1.32;
-                        -0.06
+                        explicit_pan.unwrap_or(-0.06)
                     }
-                    5 => {
-                        // Singing front-line soloist: balanced per instrument so Horn/Guitar/Vibes/Piano
-                        // sit intimately above the comping with zero harshness!
+                    v if v >= 5 => {
+                        // Singing front-line soloist / multi-horn section:
+                        // Balanced per instrument + gentle simultaneous-horn headroom scaling!
                         gain *= match voice_patch {
                             SynthPatch::TenorSax => 1.34,
+                            SynthPatch::MutedTrumpet => 1.28,
                             SynthPatch::JazzGuitar => 1.46,
                             SynthPatch::Vibraphone => 1.32,
                             _ => 1.44,
                         };
-                        0.12
+                        if frontline_simul >= 2 {
+                            // Clean multi-horn blend (Lead slightly brighter, inner/lower harmony tucked smoothly!)
+                            gain *= if v == 5 {
+                                0.94
+                            } else if frontline_simul >= 3 {
+                                0.78
+                            } else {
+                                0.86
+                            };
+                        }
+                        explicit_pan.unwrap_or(match v {
+                            5 => 0.12,
+                            6 => -0.26,
+                            7 => 0.30,
+                            _ => 0.0,
+                        })
                     }
                     _ => {
                         // Comping piano/Rhodes: velvety, warm, tucked cleanly underneath soloist!
@@ -230,7 +274,10 @@ pub fn render_timeline(
                         if group_len > 1 && rank + 1 == group_len {
                             gain *= 1.12;
                         }
-                        (((ev.value.pitch.semitones() as f32 - 58.0) / 36.0) - 0.16).clamp(-0.46, 0.14)
+                        explicit_pan.unwrap_or(
+                            (((ev.value.pitch.semitones() as f32 - 58.0) / 36.0) - 0.16)
+                                .clamp(-0.46, 0.14),
+                        )
                     }
                 }
             } else {
@@ -238,7 +285,7 @@ pub fn render_timeline(
                     gain *= melody_mult;
                 }
                 // Piano-bench stereo image: lower notes slightly left, upper notes slightly right
-                ((ev.value.pitch.semitones() as f32 - 48.0) / 36.0).clamp(-0.55, 0.55)
+                explicit_pan.unwrap_or(((ev.value.pitch.semitones() as f32 - 48.0) / 36.0).clamp(-0.55, 0.55))
             };
             mix_voice(
                 &mut samples,

@@ -14,6 +14,8 @@ pub enum SynthPatch {
     UprightBass,
     /// Warm breathy jazz Tenor Sax / Horn (woody reed harmonics + breath chiff + delayed vibrato).
     TenorSax,
+    /// Intimate Miles Davis Harmon-mute / Flugelhorn jazz trumpet (focused brass formant + velvety lip attack).
+    MutedTrumpet,
     /// Hollow-body archtop jazz guitar (Grant Green / Wes Montgomery warm plectrum + spruce body).
     JazzGuitar,
     /// Felt-mallet Vibraphone (Milt Jackson crystalline bar + gentle 5.4 Hz motor vibrato).
@@ -59,6 +61,7 @@ pub fn mix_voice(
         SynthPatch::WarmPiano => 0.52,
         SynthPatch::UprightBass => 0.24,
         SynthPatch::TenorSax => 0.13,
+        SynthPatch::MutedTrumpet => 0.11,
         SynthPatch::JazzGuitar => 0.34,
         SynthPatch::Vibraphone => 0.72,
     };
@@ -67,6 +70,7 @@ pub fn mix_voice(
         SynthPatch::ElectricPiano => 0.0045,
         SynthPatch::WarmPiano => 0.0035,
         SynthPatch::TenorSax => 0.022,
+        SynthPatch::MutedTrumpet => 0.014,
         SynthPatch::JazzGuitar => 0.004,
         SynthPatch::Vibraphone => 0.006,
     };
@@ -274,6 +278,43 @@ pub fn mix_voice(
                 // Natural lung sustain envelope (gentle bloom then subtle breath taper)
                 let breath_env = 0.90 + 0.10 * (1.0 - (-t_sec / 0.12).exp()) * (-t_sec / 2.2).exp();
                 let sample = (tone_lp + breath) * 0.72 * breath_env;
+                let env = (sample * att * rel_env) as f32 * gain;
+                (env * pan_l, env * pan_r)
+            }
+            SynthPatch::MutedTrumpet => {
+                // Intimate Miles Davis Harmon-mute / velvety Flugelhorn jazz trumpet:
+                // Focused 2nd–4th brass resonance, crisp lip-tongued onset, delicate 4.6 Hz vibrato,
+                // silky warm rolloff so it blends effortlessly beside Tenor Sax, Guitar & Vibes!
+                let t_sec = local as f64 * inv_sr;
+                let vib_depth = ((t_sec - 0.24).max(0.0) / 0.32).min(1.0) * 0.0042;
+                let vib = (TAU * 4.6 * t_sec).sin() * vib_depth;
+                let lip_attack = -0.005 * (-t_sec / 0.014).exp();
+                let inst_freq = freq_hz * (1.0 + lip_attack + vib);
+                sax_phase += TAU * inst_freq * inv_sr;
+                let (xs1, xc1) = sax_phase.sin_cos();
+                let xs2 = 2.0 * xs1 * xc1;
+                let xc2 = 2.0 * xc1 * xc1 - 1.0;
+                let xs3 = xs1 * (2.0 * xc2 + 1.0);
+                let xs4 = 2.0 * xs2 * xc2;
+                let xs5 = xs1 * (4.0 * xc2 * xc2 + 2.0 * xc2 - 1.0);
+                let hi_tame = (580.0 / freq_hz.max(200.0)).powf(0.55).clamp(0.30, 1.0);
+                // Muted brass formant: leaner fundamental, singing nasal 2nd & 3rd, gentle metallic shimmer
+                let brass_bloom = 0.55 + 0.45 * (1.0 - (-t_sec / 0.035).exp());
+                let brass_raw = 0.46 * xs1
+                    + 0.48 * (0.70 + 0.40 * bright) * hi_tame * xs2
+                    + 0.34 * bright * hi_tame * brass_bloom * xs3
+                    + 0.17 * bright * hi_tame * hi_tame * brass_bloom * xs4
+                    + 0.07 * bright * hi_tame * hi_tame * xs5;
+                let lp_alpha = (0.26 + 0.16 * bright * hi_tame).clamp(0.18, 0.44);
+                tone_lp += lp_alpha * (brass_raw - tone_lp);
+                // Subtle muted air hiss on tongue attack
+                let n = lcg_noise(&mut rng);
+                let bhp = n - 0.86 * breath_hp_prev;
+                breath_hp_prev = n;
+                breath_lp += 0.42 * (bhp - breath_lp);
+                let mute_air = breath_lp * (0.025 + 0.085 * (-t_sec / 0.018).exp());
+                let sustain_env = 0.88 + 0.12 * (1.0 - (-t_sec / 0.09).exp()) * (-t_sec / 2.4).exp();
+                let sample = (tone_lp + mute_air) * 0.70 * sustain_env;
                 let env = (sample * att * rel_env) as f32 * gain;
                 (env * pan_l, env * pan_r)
             }
