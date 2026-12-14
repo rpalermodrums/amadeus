@@ -164,9 +164,19 @@ pub fn render_timeline(
                 match ev.value.voice_index {
                     0 => 0.0, // Bass locked sample-accurately to drums!
                     5 => {
-                        // Soloist sits in a consistent relaxed +4ms pocket, NEVER delayed by comping chord strum!
+                        // Expressive jazz soloist pocket:
+                        // - Fast double-time 16ths lock tightly (+2.5ms) so flurries never drag,
+                        // - Singing 8ths & syncopated upbeats relax warmly behind the ride (+6..+10ms Wynton Kelly pocket)!
                         let h = ((ev.onset.num().wrapping_mul(2654435761)) & 0xFF) as f64;
-                        0.004 + ((h / 255.0) - 0.5) * 0.004
+                        let jitter = ((h / 255.0) - 0.5) * 0.003;
+                        if is_dt16 {
+                            0.0025 + jitter * 0.4
+                        } else if ev.value.velocity >= 96 {
+                            // Accented "doo-DAT" upbeats & phrase peaks relax slightly for juicy swing layback!
+                            0.0085 + jitter
+                        } else {
+                            0.0055 + jitter
+                        }
                     }
                     _ => {
                         // Crisp gentle chord roll ONLY across comping fingers (0, 5.5, 11, 16.5 ms)
