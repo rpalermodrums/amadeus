@@ -4,7 +4,7 @@ use amadeus_core::{Chord, EqualTemperament, Rational, Scale, TimedEvent, Timelin
 use amadeus_io::{apply_swing_qn, NoteEvent};
 use serde::{Deserialize, Serialize};
 
-use crate::synth::{mix_voice, soft_limit, SynthPatch};
+use crate::synth::{apply_room_ambience, mix_swing_drums, mix_voice, soft_limit, SynthPatch};
 
 /// Interleaved stereo floating-point PCM buffer (`L, R, L, R...`).
 #[derive(Debug, Clone)]
@@ -42,6 +42,12 @@ pub struct AuditionConfig {
     pub sample_rate: u32,
     pub tail_seconds: f64,
     pub patch: SynthPatch,
+    /// Optional subtle acoustic jazz ride cymbal + 2/4 hi-hat swing pulse.
+    pub swing_drums: bool,
+    /// Render `voice_index == 0` using acoustic `UprightBass` for real jazz trio separation.
+    pub upright_bass_voice0: bool,
+    /// Subtle stereo concert-room warmth.
+    pub room_ambience: bool,
 }
 
 impl Default for AuditionConfig {
@@ -55,6 +61,9 @@ impl Default for AuditionConfig {
             sample_rate: 44_100,
             tail_seconds: 0.65,
             patch: SynthPatch::ElectricPiano,
+            swing_drums: false,
+            upright_bass_voice0: false,
+            room_ambience: true,
         }
     }
 }
@@ -119,6 +128,11 @@ pub fn render_timeline(
             // Piano-bench stereo image: lower notes slightly left, upper notes slightly right
             let pan = ((ev.value.pitch.semitones() as f32 - 48.0) / 36.0).clamp(-0.55, 0.55);
 
+            let voice_patch = if config.upright_bass_voice0 && ev.value.voice_index == 0 {
+                SynthPatch::UprightBass
+            } else {
+                config.patch
+            };
             mix_voice(
                 &mut samples,
                 config.sample_rate,
@@ -127,10 +141,23 @@ pub fn render_timeline(
                 freq,
                 gain,
                 pan,
-                config.patch,
+                voice_patch,
             );
         }
         i = j;
+    }
+
+    if config.swing_drums {
+        mix_swing_drums(
+            &mut samples,
+            config.sample_rate,
+            timeline.total_duration().to_f64(),
+            bpm,
+            config.swing_ratio,
+        );
+    }
+    if config.room_ambience {
+        apply_room_ambience(&mut samples, config.sample_rate);
     }
 
     soft_limit(&mut samples);
