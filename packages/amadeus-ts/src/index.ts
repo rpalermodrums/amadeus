@@ -1,5 +1,6 @@
 import init, {
   analyzeChordInKey,
+  analyzeProgressionInKey,
   analyzeVoiceLeading,
   chordToMusicXml,
   chordToWav,
@@ -12,8 +13,11 @@ import init, {
   renderChordPcm,
   renderProgressionPcm,
   renderScalePcm,
+  renderVoiceLedPcm,
+  renderVoicingPcm,
   scaleToLilypond,
   voiceLeadProgression,
+  voiceLeadSummary,
 } from "../pkg/amadeus_wasm.js";
 
 export interface ChordInfo {
@@ -24,7 +28,9 @@ export interface ChordInfo {
   guide_tones: string[];
   tensions: string[];
   pcset: number[];
+  forte: string | null;
   default_voicing: string[];
+  default_midis: number[];
 }
 
 export interface ScaleInfo {
@@ -102,6 +108,7 @@ export async function playScale(spec: string, opts: PlayOptions = {}): Promise<v
 
 export {
   analyzeChordInKey,
+  analyzeProgressionInKey,
   analyzeVoiceLeading,
   chordToMusicXml,
   chordToWav,
@@ -114,6 +121,9 @@ export {
   renderChordPcm,
   renderProgressionPcm,
   renderScalePcm,
+  renderVoiceLedPcm,
+  renderVoicingPcm,
   scaleToLilypond,
   voiceLeadProgression,
+  voiceLeadSummary,
 };

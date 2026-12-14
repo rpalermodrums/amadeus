@@ -2,14 +2,16 @@
 
 use amadeus_audio::{
     chord_to_timeline, progression_to_timeline, render_chord, render_progression, render_scale,
-    scale_to_timeline, AuditionConfig, SynthPatch,
+    render_timeline, scale_to_timeline, AuditionConfig, SynthPatch,
 };
 use amadeus_core::{
-    analyze_chord_in_key, analyze_voice_leading, detect_chords, find_key, voice_lead_progression,
-    Chord, Fretboard, Key, Meter, Pitch, Rational, Scale, SymbolStyle, VoiceLeadConfig, Voicing,
-    VoicingStyle,
+    analyze_chord_in_key, analyze_voice_leading, detect_cadence, detect_chords, find_key,
+    voice_lead_progression, Chord, EqualTemperament, Fretboard, Key, Meter, Pitch, Rational, Scale,
+    SymbolStyle, TimedEvent, Timeline, VoiceLeadConfig, Voicing, VoicingStyle,
 };
-use amadeus_io::{encode_lilypond, encode_midi_bytes, encode_musicxml, encode_wav_bytes, MidiOptions};
+use amadeus_io::{
+    encode_lilypond, encode_midi_bytes, encode_musicxml, encode_wav_bytes, MidiOptions, NoteEvent,
+};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -21,8 +23,10 @@ struct ChordInfo {
     intervals: Vec<String>,
     guide_tones: Vec<String>,
     tensions: Vec<String>,
+    forte: Option<String>,
     pcset: Vec<u8>,
     default_voicing: Vec<String>,
+    default_midis: Vec<u8>,
 }
 
 #[derive(Serialize)]
@@ -40,6 +44,7 @@ fn to_js_err(e: impl std::fmt::Display) -> JsValue {
 #[wasm_bindgen(js_name = "parseChord")]
 pub fn parse_chord(symbol: &str, octave: i16) -> Result<JsValue, JsValue> {
     let chord: Chord = symbol.parse().map_err(to_js_err)?;
+    let voicing = chord.default_voicing(octave);
     let info = ChordInfo {
         symbol: chord.format(SymbolStyle::Ascii),
         unicode: chord.format(SymbolStyle::Unicode),
@@ -47,8 +52,10 @@ pub fn parse_chord(symbol: &str, octave: i16) -> Result<JsValue, JsValue> {
         intervals: chord.intervals().iter().map(|i| i.to_string()).collect(),
         guide_tones: chord.guide_tones().iter().map(|p| p.to_string()).collect(),
         tensions: chord.tensions().iter().map(|p| p.to_string()).collect(),
+        forte: chord.pcset().forte_name().map(str::to_string),
         pcset: chord.pcset().to_vec(),
-        default_voicing: chord.default_voicing(octave).iter().map(|p| p.to_string()).collect(),
+        default_voicing: voicing.iter().map(|p| p.to_string()).collect(),
+        default_midis: voicing.iter().filter_map(|p| p.midi()).collect(),
     };
     serde_wasm_bindgen::to_value(&info).map_err(to_js_err)
 }
@@ -235,5 +242,154 @@ pub fn find_key_js(pitches: Vec<String>) -> Result<JsValue, JsValue> {
         .collect::<Result<_, _>>()
         .map_err(to_js_err)?;
     let estimates = find_key(&weighted);
-    serde_wasm_bindgen::to_value(&estimates[..estimates.len().min(6)]).map_err(to_js_err)
+    #[derive(Serialize)]
+    struct KeyOut {
+        key: String,
+        correlation: f64,
+    }
+    let out: Vec<KeyOut> = estimates
+        .into_iter()
+        .take(6)
+        .map(|e| KeyOut {
+            key: e.key.to_string(),
+            correlation: e.correlation,
+        })
+        .collect();
+    serde_wasm_bindgen::to_value(&out).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "renderVoicingPcm")]
+pub fn render_voicing_pcm(pitches: Vec<String>, bpm: f64, piano: bool) -> Result<js_sys::Float32Array, JsValue> {
+    let parsed: Vec<Pitch> = pitches.iter().map(|s| s.parse()).collect::<Result<_, _>>().map_err(to_js_err)?;
+    let evs = parsed
+        .into_iter()
+        .enumerate()
+        .map(|(i, p)| TimedEvent::new(Rational::ZERO, Rational::from_int(2), NoteEvent::new(p, 96).with_voice(i)))
+        .collect();
+    let cfg = AuditionConfig {
+        bpm,
+        patch: if piano { SynthPatch::WarmPiano } else { SynthPatch::ElectricPiano },
+        ..Default::default()
+    };
+    let buf = render_timeline(&Timeline::from_events(evs), &cfg, &EqualTemperament::default());
+    Ok(js_sys::Float32Array::from(buf.samples.as_slice()))
+}
+
+#[wasm_bindgen(js_name = "renderVoiceLedPcm")]
+pub fn render_voice_led_pcm(
+    symbols: Vec<String>,
+    style: &str,
+    beats_per_chord: i32,
+    bpm: f64,
+    swing: f64,
+    piano: bool,
+) -> Result<js_sys::Float32Array, JsValue> {
+    let chords: Vec<Chord> = symbols.iter().map(|s| s.parse()).collect::<Result<_, _>>().map_err(to_js_err)?;
+    let cfg_vl = match style.to_ascii_lowercase().as_str() {
+        "rootless" => VoiceLeadConfig::rootless(),
+        "satb" => VoiceLeadConfig::satb(),
+        "close" => VoiceLeadConfig { style: VoicingStyle::Close, ..Default::default() },
+        "drop3" => VoiceLeadConfig { style: VoicingStyle::Drop3, ..Default::default() },
+        "shell" => VoiceLeadConfig { style: VoicingStyle::Shell37PlusBass, ..Default::default() },
+        "quartal" => VoiceLeadConfig { style: VoicingStyle::Quartal, ..Default::default() },
+        _ => VoiceLeadConfig::default(),
+    };
+    let res = voice_lead_progression(&chords, &cfg_vl).map_err(to_js_err)?;
+    let dur = Rational::from_int(beats_per_chord.max(1) as i64);
+    let mut evs = Vec::new();
+    for (ci, v) in res.voicings.iter().enumerate() {
+        let onset = Rational::from_int(ci as i64) * dur;
+        for (vi, &p) in v.pitches().iter().enumerate() {
+            evs.push(TimedEvent::new(onset, dur, NoteEvent::new(p, 92).with_voice(vi)));
+        }
+    }
+    let cfg = AuditionConfig {
+        bpm,
+        swing_ratio: swing,
+        patch: if piano { SynthPatch::WarmPiano } else { SynthPatch::ElectricPiano },
+        ..Default::default()
+    };
+    let buf = render_timeline(&Timeline::from_events(evs), &cfg, &EqualTemperament::default());
+    Ok(js_sys::Float32Array::from(buf.samples.as_slice()))
+}
+
+#[wasm_bindgen(js_name = "voiceLeadSummary")]
+pub fn voice_lead_summary_js(symbols: Vec<String>, style: &str) -> Result<JsValue, JsValue> {
+    let chords: Vec<Chord> = symbols.iter().map(|s| s.parse()).collect::<Result<_, _>>().map_err(to_js_err)?;
+    let cfg_vl = match style.to_ascii_lowercase().as_str() {
+        "rootless" => VoiceLeadConfig::rootless(),
+        "satb" => VoiceLeadConfig::satb(),
+        "close" => VoiceLeadConfig { style: VoicingStyle::Close, ..Default::default() },
+        "drop3" => VoiceLeadConfig { style: VoicingStyle::Drop3, ..Default::default() },
+        "shell" => VoiceLeadConfig { style: VoicingStyle::Shell37PlusBass, ..Default::default() },
+        "quartal" => VoiceLeadConfig { style: VoicingStyle::Quartal, ..Default::default() },
+        _ => VoiceLeadConfig::default(),
+    };
+    let res = voice_lead_progression(&chords, &cfg_vl).map_err(to_js_err)?;
+    #[derive(Serialize)]
+    struct Row {
+        chord: String,
+        pitches: Vec<String>,
+        midis: Vec<u8>,
+    }
+    #[derive(Serialize)]
+    struct Out {
+        total_l1: u32,
+        contrary_pairs: usize,
+        parallel_5ths_8ves: usize,
+        rows: Vec<Row>,
+    }
+    let rows = res
+        .chords
+        .iter()
+        .zip(res.voicings.iter())
+        .map(|(c, v)| Row {
+            chord: c.to_string(),
+            pitches: v.pitches().iter().map(|p| p.to_string()).collect(),
+            midis: v.pitches().iter().filter_map(|p| p.midi()).collect(),
+        })
+        .collect();
+    serde_wasm_bindgen::to_value(&Out {
+        total_l1: res.total_l1_semitones,
+        contrary_pairs: res.total_contrary_pairs,
+        parallel_5ths_8ves: res.total_parallel_fifths_octaves,
+        rows,
+    })
+    .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "analyzeProgressionInKey")]
+pub fn analyze_progression_in_key_js(symbols: Vec<String>, key_str: &str) -> Result<JsValue, JsValue> {
+    let key: Key = key_str.parse().map_err(to_js_err)?;
+    let chords: Vec<Chord> = symbols.iter().map(|s| s.parse()).collect::<Result<_, _>>().map_err(to_js_err)?;
+    #[derive(Serialize)]
+    struct Row {
+        chord: String,
+        roman: String,
+        function: String,
+        diatonic: bool,
+        tritone_sub: bool,
+        cadence_from_prev: Option<String>,
+    }
+    let rows: Vec<Row> = chords
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let a = analyze_chord_in_key(c, &key);
+            let cad = if i > 0 {
+                detect_cadence(&chords[i - 1], c, &key).map(|k| format!("{k:?}"))
+            } else {
+                None
+            };
+            Row {
+                chord: c.to_string(),
+                roman: a.roman,
+                function: format!("{:?}", a.function),
+                diatonic: a.is_diatonic,
+                tritone_sub: a.is_tritone_sub,
+                cadence_from_prev: cad,
+            }
+        })
+        .collect();
+    serde_wasm_bindgen::to_value(&rows).map_err(to_js_err)
 }

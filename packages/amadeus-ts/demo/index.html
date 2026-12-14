@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230b0e14'/><text x='16' y='23' text-anchor='middle' font-size='20' fill='%2360a5fa'>𝄞</text></svg>" />
+  <title>amadeus — Interactive Music Theory Studio (Rust + WASM)</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0e14;
+      --panel: #131823;
+      --panel-2: #192030;
+      --border: #252e42;
+      --accent: #60a5fa;
+      --accent-2: #a78bfa;
+      --gold: #f59e0b;
+      --green: #34d399;
+      --text: #e6edf7;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background: radial-gradient(circle at top right, #161d2f 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 18px 28px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(11, 14, 20, 0.85);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { display: flex; align-items: baseline; gap: 12px; }
+    .brand h1 { margin: 0; font-size: 1.45rem; letter-spacing: -0.02em; }
+    .badge { font-size: 0.72rem; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: rgba(96,165,250,0.16); color: var(--accent); border: 1px solid rgba(96,165,250,0.35); }
+    .nav-links { display: flex; gap: 10px; align-items: center; }
+    .nav-links a {
+      text-decoration: none; font-size: 0.85rem; padding: 6px 12px; border-radius: 8px;
+      border: 1px solid var(--border); color: var(--muted); transition: all 0.15s;
+    }
+    .nav-links a.active { background: rgba(96,165,250,0.15); color: var(--accent); border-color: var(--accent); }
+    .nav-links a:hover { color: var(--text); border-color: var(--accent); }
+
+    main { max-width: 1200px; margin: 0 auto; padding: 24px 24px 64px; }
+    .subtitle { color: var(--muted); margin: 0 0 22px; font-size: 0.95rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 18px; }
+    @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.28);
+    }
+    .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .card h2 { margin: 0; font-size: 1.05rem; color: var(--accent); display: flex; align-items: center; gap: 8px; }
+    .num { font-size: 0.72rem; padding: 2px 7px; border-radius: 6px; background: var(--panel-2); color: var(--muted); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    input[type="text"], input[type="number"], select {
+      background: #0d111a; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 11px; font-size: 0.88rem; outline: none;
+    }
+    input[type="text"]:focus, select:focus { border-color: var(--accent); }
+    button {
+      background: var(--accent); color: #090d16; font-weight: 600; border: none;
+      border-radius: 8px; padding: 7px 13px; font-size: 0.85rem; cursor: pointer; transition: filter 0.12s;
+    }
+    button:hover { filter: brightness(1.12); }
+    button.sec { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+    button.chip { background: #0d111a; color: var(--muted); border: 1px solid var(--border); padding: 4px 10px; font-size: 0.78rem; font-weight: 500; }
+    button.chip:hover, button.chip.active { color: var(--text); border-color: var(--accent); background: rgba(96,165,250,0.14); }
+    .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+    .metric { background: #0d111a; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+    .metric .k { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .metric .v { font-size: 0.92rem; font-weight: 600; margin-top: 2px; font-family: ui-monospace, monospace; }
+    .viz-box { background: #0c1018; border: 1px solid var(--border); border-radius: 10px; padding: 12px; overflow-x: auto; }
+    pre {
+      background: #0c1018; border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; margin: 0; font-size: 0.8rem; line-height: 1.48; overflow-x: auto;
+      white-space: pre-wrap; overflow-wrap: anywhere;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #cbd5e1;
+    }
+    .bar-row { display: grid; grid-template-columns: 115px 1fr 56px; gap: 8px; align-items: center; font-size: 0.82rem; margin-bottom: 5px; }
+    .bar-track { height: 10px; background: #1e2636; border-radius: 6px; overflow: hidden; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); border-radius: 6px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #1e2638; }
+    th { color: var(--muted); font-size: 0.73rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    .tag { display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 0.74rem; font-weight: 600; }
+    .tag-t { background: rgba(52,211,153,0.16); color: var(--green); }
+    .tag-s { background: rgba(96,165,250,0.16); color: var(--accent); }
+    .tag-d { background: rgba(245,158,11,0.18); color: var(--gold); }
+    .status-pill { font-size: 0.78rem; color: var(--green); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>amadeus</h1>
+      <span class="badge">Layer 1 · Rust + WASM</span>
+      <span id="wasmStatus" class="status-pill">Loading WASM…</span>
+    </div>
+    <nav class="nav-links">
+      <a href="/amadeus/packages/amadeus-ts/demo/" class="active">amadeus Studio</a>
+      <a href="/barry/packages/barry-ts/demo/">barry (Barry Harris) Studio →</a>
+    </nav>
+  </header>
+
+  <main>
+    <p class="subtitle">
+      Live interactive demos of <code>amadeus-core</code> (SL<sub>2</sub>(ℤ) pitch lattice, Forte sets, DP counterpoint, guitar fretboard, Krumhansl key finder) + <code>amadeus-io</code> (MIDI/MusicXML/LilyPond/WAV) + <code>amadeus-audio</code> (zero-asset Rhodes/Piano Web Audio synth).
+    </p>
+
+    <div class="grid">
+      <!-- DEMO 1: Chord Lab & Piano Visualizer -->
+      <section class="card">
+        <div class="card-head">
+          <h2><span class="num">01</span> Chord Lab, Piano &amp; Notation Export</h2>
+          <select id="d1Patch"><option value="rhodes">Rhodes EP</option><option value="piano">Warm Piano</option></select>
+        </div>
+        <div class="row">
+          <input id="d1Sym" type="text" value="Cmaj9#11" style="flex:1; min-width:140px" />
+          <button id="d1Play">▶ Play Chord</button>
+          <button id="d1Midi" class="sec">↓ MIDI</button>
+          <button id="d1Xml" class="sec">↓ MusicXML</button>
+          <button id="d1Wav" class="sec">↓ WAV</button>
+        </div>
+        <div class="row" id="d1Presets">
+          <button class="chip">Cmaj9#11</button>
+          <button class="chip">G13b9</button>
+          <button class="chip">F#7alt/C</button>
+          <button class="chip">Dø7</button>
+          <button class="chip">Cm(maj7)</button>
+          <button class="chip">Bb6/9</button>
+        </div>
+        <div class="viz-box" id="d1Piano"></div>
+        <div class="meta-grid" id="d1Meta"></div>
+      </section>
+
+      <!-- DEMO 2: Multi-Style DP Voice-Leading Studio -->
+      <section class="card">
+        <div class="card-head">
+          <h2><span class="num">02</span> Multi-Style Viterbi DP Voice-Leading</h2>
+          <select id="d2Style">
+            <option value="rootless">Bill Evans Rootless</option>
+            <option value="drop2">Drop 2</option>
+            <option value="drop3">Drop 3</option>
+            <option value="shell">Shell 3/7 + Bass</option>
+            <option value="quartal">Modal Quartal</option>
+            <option value="satb">Classical SATB (No P5/P8)</option>
+          </select>
+        </div>
+        <div class="row">
+          <input id="d2Prog" type="text" value="Dm9 G13b9 Cmaj9 A7alt" style="flex:1; min-width:190px" />
+          <button id="d2Play">▶ Play Voice-Led</button>
+        </div>
+        <div class="row" id="d2Presets">
+          <button class="chip" data-p="Dm9 G13b9 Cmaj9 A7alt" data-s="rootless">Jazz ii-V-I-VI</button>
+          <button class="chip" data-p="C F G C" data-s="satb">SATB I-IV-V-I</button>
+          <button class="chip" data-p="Fm9 Bb13 Cmaj9" data-s="rootless">Backdoor</button>
+          <button class="chip" data-p="Bmaj7 D7 Gmaj7 Bb7 Ebmaj7" data-s="drop2">Coltrane Steps</button>
+          <button class="chip" data-p="Dm11 Em11 Fmaj7#11" data-s="quartal">Quartal Modal</button>
+        </div>
+        <div class="meta-grid" id="d2Stats"></div>
+        <div class="viz-box" id="d2Plot"></div>
+        <pre id="d2Out"></pre>
+      </section>
+
+      <!-- DEMO 3: Guitar Fretboard Drop-2 / Drop-3 -->
+      <section class="card">
+        <div class="card-head">
+          <h2><span class="num">03</span> Guitar Fretboard Voicing Solver</h2>
+          <label style="font-size:0.82rem; color:var(--muted)"><input id="d3Drop2" type="checkbox" checked /> Drop-2 Spread</label>
+        </div>
+        <div class="row">
+          <input id="d3Sym" type="text" value="Cmaj7" style="width:120px" />
+          <select id="d3Oct"><option value="3" selected>Octave 3</option><option value="4">Octave 4</option></select>
+          <button id="d3Play">▶ Hear Shape</button>
+        </div>
+        <div class="row" id="d3Presets">
+          <button class="chip">Cmaj7</button>
+          <button class="chip">C6</button>
+          <button class="chip">Dm7</button>
+          <button class="chip">G7</button>
+          <button class="chip">Bm7b5</button>
+          <button class="chip">Bdim7</button>
+        </div>
+        <div class="viz-box" id="d3Fretboard"></div>
+        <div class="row" id="d3Shapes"></div>
+      </section>
+
+      <!-- DEMO 4: Scale Explorer + LilyPond -->
+      <section class="card">
+        <div class="card-head">
+          <h2><span class="num">04</span> Scale Explorer &amp; LilyPond Engraving</h2>
+          <button id="d4Play">▶ Play Scale</button>
+        </div>
+        <div class="row">
+          <select id="d4Root"><option>C</option><option>Db</option><option>D</option><option>Eb</option><option>F</option><option>F#</option><option>G</option><option>Ab</option><option>Bb</option></select>
+          <select id="d4Scale" style="flex:1">
+            <option value="lydian_dominant">Lydian Dominant</option>
+            <option value="altered">Altered (Super Locrian)</option>
+            <option value="melodic_minor">Melodic Minor</option>
+            <option value="harmonic_minor">Harmonic Minor</option>
+            <option value="bebop_dominant">Bebop Dominant</option>
+            <option value="half_whole_diminished">Half-Whole Diminished</option>
+            <option value="whole_tone">Whole Tone</option>
+            <option value="dorian">Dorian</option>
+            <option value="major">Major (Ionian)</option>
+          </select>
+        </div>
+        <div class="viz-box" id="d4Piano"></div>
+        <pre id="d4Out"></pre>
+      </section>
+
+      <!-- DEMO 5: Roman Numeral & Cadence Analyzer -->
+      <section class="card">
+        <div class="card-head">
+          <h2><span class="num">05</span> Functional Harmony &amp; Cadence Analyzer</h2>
+          <button id="d5Play" class="sec">▶ Hear Progression</button>
+        </div>
+        <div class="row">
+          <input id="d5Key" type="text" value="C major" style="width:120px" />
+          <input id="d5Prog" type="text" value="Dm7 G7 Db7 Cmaj7 A7 Dm7 Bb7 Cmaj7" style="flex:1; min-width:190px" />
+        </div>
+        <div class="viz-box" id="d5Table"></div>
+      </section>
+
+      <!-- DEMO 6: Interactive Chord Detector & Krumhansl Key Finder -->
+      <section class="card">
+        <div class="card-head">
+          <h2><span class="num">06</span> Chord Detector &amp; Krumhansl Key Finder</h2>
+          <button id="d6Play">▶ Hear Notes</button>
+        </div>
+        <div class="row">
+          <input id="d6Notes" type="text" value="C3 E3 G3 B3 D4 F#4" style="flex:1" />
+          <label style="font-size:0.8rem; color:var(--muted)"><input id="d6Rootless" type="checkbox" /> Rootless</label>
+        </div>
+        <div class="row" id="d6Presets">
+          <button class="chip" data-n="C3 E3 G3 B3 D4 F#4">Cmaj9#11</button>
+          <button class="chip" data-n="F3 A3 B3 E4">Rootless G13</button>
+          <button class="chip" data-n="Eb4 G4 Bb4 D5 F5 Ab5 C5">Eb Major</button>
+          <button class="chip" data-n="A3 C4 E4 G#4 B4 D5 F5">A Harmonic Minor</button>
+        </div>
+        <pre id="d6Chords"></pre>
+        <div class="viz-box" id="d6Keys"></div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module">
+    import init, {
+      analyzeProgressionInKey,
+      chordToMusicXml,
+      chordToWav,
+      detectChords,
+      findKey,
+      guitarFingerings,
+      parseChord,
+      parseScale,
+      progressionToMidi,
+      renderChordPcm,
+      renderScalePcm,
+      renderVoiceLedPcm,
+      renderVoicingPcm,
+      scaleToLilypond,
+      voiceLeadSummary,
+    } from "../pkg/amadeus_wasm.js";
+
+    let audioCtx = null;
+    let currentSrc = null;
+
+    function playPcm(pcm) {
+      if (!audioCtx) audioCtx = new AudioContext({ sampleRate: 44100 });
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      if (currentSrc) { try { currentSrc.stop(); } catch {} }
+      const frames = Math.floor(pcm.length / 2);
+      const buf = audioCtx.createBuffer(2, frames, 44100);
+      const l = buf.getChannelData(0), r = buf.getChannelData(1);
+      for (let i = 0; i < frames; i++) { l[i] = pcm[i * 2]; r[i] = pcm[i * 2 + 1]; }
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(audioCtx.destination);
+      src.start();
+      currentSrc = src;
+    }
+
+    function downloadBytes(bytes, filename, mime) {
+      const blob = new Blob([bytes], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = filename; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function renderPianoSvg(activeMidisOrPcs, byPc = false, startMidi = 48, octaves = 2) {
+      const isBlack = pc => [1, 3, 6, 8, 10].includes(pc);
+      const activeSet = new Set(activeMidisOrPcs);
+      const whites = [], blacks = [];
+      let wx = 0;
+      const wW = 28, wH = 86, bW = 18, bH = 54;
+      for (let m = startMidi; m < startMidi + octaves * 12; m++) {
+        const pc = m % 12;
+        const hit = byPc ? activeSet.has(pc) : activeSet.has(m);
+        if (!isBlack(pc)) {
+          whites.push(`<rect x="${wx}" y="0" width="${wW - 1}" height="${wH}" rx="3" fill="${hit ? "#60a5fa" : "#e2e8f0"}" stroke="#0f172a" stroke-width="1"/>`);
+          wx += wW;
+        } else {
+          blacks.push(`<rect x="${wx - bW / 2}" y="0" width="${bW}" height="${bH}" rx="2" fill="${hit ? "#f59e0b" : "#111827"}" stroke="#0f172a" stroke-width="1"/>`);
+        }
+      }
+      return `<svg viewBox="0 0 ${wx} ${wH}" width="100%" height="${wH}" style="display:block; max-width:${wx}px">${whites.join("")}${blacks.join("")}</svg>`;
+    }
+
+    function renderFretboardSvg(frets) {
+      const nStr = frets.length;
+      const fretted = frets.filter(f => f != null && f > 0);
+      const minF = fretted.length ? Math.max(1, Math.min(...fretted) - 1) : 1;
+      const numFrets = 5;
+      const W = 280, H = 128, x0 = 36, y0 = 24, sGap = 36, fGap = 20;
+      let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="display:block">`;
+      svg += `<text x="6" y="${y0 + 14}" fill="#94a3b8" font-size="11" font-family="monospace">fr ${minF}</text>`;
+      for (let f = 0; f <= numFrets; f++) {
+        const y = y0 + f * fGap;
+        svg += `<line x1="${x0}" y1="${y}" x2="${x0 + (nStr - 1) * sGap}" y2="${y}" stroke="${f === 0 && minF === 1 ? "#e2e8f0" : "#334155"}" stroke-width="${f === 0 && minF === 1 ? 3 : 1}"/>`;
+      }
+      for (let s = 0; s < nStr; s++) {
+        const x = x0 + s * sGap;
+        svg += `<line x1="${x}" y1="${y0}" x2="${x}" y2="${y0 + numFrets * fGap}" stroke="#475569" stroke-width="${1.8 - s * 0.15}"/>`;
+        const fr = frets[s];
+        if (fr == null) {
+          svg += `<text x="${x - 4}" y="${y0 - 8}" fill="#64748b" font-size="11" font-family="monospace">×</text>`;
+        } else if (fr === 0) {
+          svg += `<circle cx="${x}" cy="${y0 - 10}" r="4.5" fill="none" stroke="#34d399" stroke-width="1.5"/>`;
+        } else {
+          const cy = y0 + (fr - minF + 0.5) * fGap;
+          svg += `<circle cx="${x}" cy="${cy}" r="7.5" fill="#60a5fa"/><text x="${x}" y="${cy + 3.5}" text-anchor="middle" fill="#090d16" font-size="9.5" font-weight="700">${fr}</text>`;
+        }
+      }
+      svg += `</svg>`;
+      return svg;
+    }
+
+    function renderVoiceTrajectorySvg(rows) {
+      if (!rows.length) return "";
+      const allM = rows.flatMap(r => r.midis);
+      const minM = Math.min(...allM) - 2, maxM = Math.max(...allM) + 2;
+      const W = 480, H = 110, padX = 32, padY = 16;
+      const stepX = rows.length > 1 ? (W - padX * 2) / (rows.length - 1) : 0;
+      const yFor = m => H - padY - ((m - minM) / Math.max(1, maxM - minM)) * (H - padY * 2);
+      const colors = ["#60a5fa", "#a78bfa", "#34d399", "#f59e0b", "#f472b6"];
+      let lines = "", dots = "", labels = "";
+      const maxVoices = Math.max(...rows.map(r => r.midis.length));
+      for (let v = 0; v < maxVoices; v++) {
+        const pts = rows.map((r, i) => r.midis[v] !== undefined ? `${padX + i * stepX},${yFor(r.midis[v])}` : null).filter(Boolean);
+        lines += `<polyline fill="none" stroke="${colors[v % colors.length]}" stroke-width="2" opacity="0.85" points="${pts.join(" ")}"/>`;
+      }
+      rows.forEach((r, i) => {
+        const x = padX + i * stepX;
+        labels += `<text x="${x}" y="${H - 2}" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="monospace">${r.chord}</text>`;
+        r.midis.forEach((m, v) => {
+          dots += `<circle cx="${x}" cy="${yFor(m)}" r="3.5" fill="${colors[v % colors.length]}"/>`;
+        });
+      });
+      return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" style="display:block">${lines}${dots}${labels}</svg>`;
+    }
+
+    await init();
+    document.getElementById("wasmStatus").textContent = "● WASM Ready";
+
+    // Demo 1: Chord Lab
+    function updateD1() {
+      try {
+        const info = parseChord(d1Sym.value.trim(), 3);
+        d1Piano.innerHTML = renderPianoSvg(info.default_midis, false, 48, 2);
+        d1Meta.innerHTML = [
+          ["Symbol", `${info.symbol} (${info.unicode})`],
+          ["Notes", info.notes.join(" ")],
+          ["Intervals", info.intervals.join(" ")],
+          ["Guide Tones", info.guide_tones.join(" ") || "—"],
+          ["Tensions", info.tensions.join(" ") || "—"],
+          ["Forte / PC Set", info.forte || `${info.pcset.length}-note [${info.pcset.join(",")}]`],
+        ].map(([k, v]) => `<div class="metric"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+      } catch (e) {
+        d1Meta.innerHTML = `<div class="metric"><div class="k">Error</div><div class="v">${e}</div></div>`;
+      }
+    }
+    d1Sym.addEventListener("input", updateD1);
+    d1Play.onclick = () => playPcm(renderChordPcm(d1Sym.value.trim(), 3, 118, d1Patch.value === "piano"));
+    d1Midi.onclick = () => downloadBytes(progressionToMidi([d1Sym.value.trim()], 3, 4, 120, 0.5), `${d1Sym.value.trim()}.mid`, "audio/midi");
+    d1Xml.onclick = () => downloadBytes(chordToMusicXml(d1Sym.value.trim(), 3), `${d1Sym.value.trim()}.musicxml`, "application/xml");
+    d1Wav.onclick = () => downloadBytes(chordToWav(d1Sym.value.trim(), 3, 118), `${d1Sym.value.trim()}.wav`, "audio/wav");
+    d1Presets.querySelectorAll("button").forEach(b => b.onclick = () => { d1Sym.value = b.textContent; updateD1(); d1Play.click(); });
+
+    // Demo 2: DP Voice-Leading
+    function updateD2() {
+      try {
+        const syms = d2Prog.value.trim().split(/\s+/).filter(Boolean);
+        const res = voiceLeadSummary(syms, d2Style.value);
+        d2Stats.innerHTML = [
+          ["Total L1 Motion", `${res.total_l1} semitones`],
+          ["Contrary Pairs", res.contrary_pairs],
+          ["Parallel 5ths/8ves", res.parallel_5ths_8ves],
+        ].map(([k, v]) => `<div class="metric"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+        d2Plot.innerHTML = renderVoiceTrajectorySvg(res.rows);
+        d2Out.textContent = res.rows.map(r => `${r.chord.padEnd(10)} -> [ ${r.pitches.join(" ")} ]`).join("\n");
+      } catch (e) { d2Out.textContent = String(e); }
+    }
+    d2Prog.addEventListener("input", updateD2);
+    d2Style.addEventListener("change", updateD2);
+    d2Play.onclick = () => {
+      const syms = d2Prog.value.trim().split(/\s+/).filter(Boolean);
+      playPcm(renderVoiceLedPcm(syms, d2Style.value, 2, 132, 0.58, d2Style.value === "satb"));
+    };
+    d2Presets.querySelectorAll("button").forEach(b => b.onclick = () => {
+      d2Prog.value = b.dataset.p; d2Style.value = b.dataset.s; updateD2(); d2Play.click();
+    });
+
+    // Demo 3: Guitar Fretboard
+    let d3CurrentFrets = [];
+    function updateD3() {
+      try {
+        const shapes = guitarFingerings(d3Sym.value.trim(), Number(d3Oct.value), d3Drop2.checked);
+        d3CurrentFrets = shapes;
+        if (!shapes.length) {
+          d3Fretboard.innerHTML = `<div style="color:var(--muted); font-size:0.85rem">No shapes within 4-fret span for this octave. Try toggling Drop-2 or Octave 3.</div>`;
+          d3Shapes.innerHTML = "";
+          return;
+        }
+        d3Fretboard.innerHTML = renderFretboardSvg(shapes[0].frets);
+        d3Shapes.innerHTML = shapes.slice(0, 6).map((s, i) =>
+          `<button class="chip ${i === 0 ? "active" : ""}" data-i="${i}">${s.chord_box} (span ${s.span})</button>`
+        ).join("");
+        d3Shapes.querySelectorAll("button").forEach(btn => {
+          btn.onclick = () => {
+            d3Shapes.querySelectorAll("button").forEach(x => x.classList.remove("active"));
+            btn.classList.add("active");
+            d3Fretboard.innerHTML = renderFretboardSvg(shapes[Number(btn.dataset.i)].frets);
+            d3Play.click();
+          };
+        });
+      } catch (e) { d3Fretboard.textContent = String(e); }
+    }
+    d3Sym.addEventListener("input", updateD3);
+    d3Oct.addEventListener("change", updateD3);
+    d3Drop2.addEventListener("change", updateD3);
+    d3Play.onclick = () => playPcm(renderChordPcm(d3Sym.value.trim(), Number(d3Oct.value), 120, false));
+    d3Presets.querySelectorAll("button").forEach(b => b.onclick = () => { d3Sym.value = b.textContent; updateD3(); d3Play.click(); });
+
+    // Demo 4: Scale Explorer
+    function updateD4() {
+      const spec = `${d4Root.value} ${d4Scale.value}`;
+      const info = parseScale(spec);
+      d4Piano.innerHTML = renderPianoSvg(info.pcset, true, 60, 1);
+      const ly = scaleToLilypond(spec, 4, 150);
+      d4Out.textContent = `Notes:     ${info.notes.join(" ")}\nIntervals: ${info.intervals.join(" ")}\n\n${ly}`;
+    }
+    d4Root.addEventListener("change", updateD4);
+    d4Scale.addEventListener("change", updateD4);
+    d4Play.onclick = () => playPcm(renderScalePcm(`${d4Root.value} ${d4Scale.value}`, 4, 165, 0.58));
+
+    // Demo 5: Roman Numeral & Cadence Analyzer
+    function updateD5() {
+      try {
+        const syms = d5Prog.value.trim().split(/\s+/).filter(Boolean);
+        const rows = analyzeProgressionInKey(syms, d5Key.value.trim());
+        d5Table.innerHTML = `<table><thead><tr><th>Chord</th><th>Roman</th><th>Function</th><th>Cadence / Notes</th></tr></thead><tbody>` +
+          rows.map(r => {
+            const cls = r.function === "Tonic" ? "tag-t" : r.function === "Subdominant" ? "tag-s" : "tag-d";
+            const extra = [r.tritone_sub ? "Tritone Sub" : "", r.cadence_from_prev ? `${r.cadence_from_prev} Cadence` : ""].filter(Boolean).join(" · ");
+            return `<tr><td><strong>${r.chord}</strong></td><td><code>${r.roman}</code></td><td><span class="tag ${cls}">${r.function}</span></td><td>${extra || (r.diatonic ? "Diatonic" : "Chromatic")}</td></tr>`;
+          }).join("") + `</tbody></table>`;
+      } catch (e) { d5Table.textContent = String(e); }
+    }
+    d5Key.addEventListener("input", updateD5);
+    d5Prog.addEventListener("input", updateD5);
+    d5Play.onclick = () => playPcm(renderVoiceLedPcm(d5Prog.value.trim().split(/\s+/).filter(Boolean), "rootless", 2, 136, 0.60, false));
+
+    // Demo 6: Chord Detector & Key Finder
+    function updateD6() {
+      try {
+        const pitches = d6Notes.value.trim().split(/\s+/).filter(Boolean);
+        const matches = detectChords(pitches, d6Rootless.checked);
+        d6Chords.textContent = matches.length
+          ? "Top Chord Detections:\n" + matches.slice(0, 5).map((m, i) => `  ${i + 1}. ${m.symbol.padEnd(12)} (${m.unicode.padEnd(10)})  score=${m.score}`).join("\n")
+          : "No exact chord template matched (showing key profile below).";
+        const keys = findKey(pitches);
+        d6Keys.innerHTML = keys.map(k => {
+          const pct = Math.max(4, Math.round(((k.correlation + 1) / 2) * 100));
+          return `<div class="bar-row"><span>${k.key}</span><div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div><span style="font-family:monospace; text-align:right">${k.correlation.toFixed(2)}</span></div>`;
+        }).join("");
+      } catch (e) { d6Chords.textContent = String(e); }
+    }
+    d6Notes.addEventListener("input", updateD6);
+    d6Rootless.addEventListener("change", updateD6);
+    d6Play.onclick = () => playPcm(renderVoicingPcm(d6Notes.value.trim().split(/\s+/).filter(Boolean), 110, false));
+    d6Presets.querySelectorAll("button").forEach(b => b.onclick = () => {
+      d6Notes.value = b.dataset.n;
+      d6Rootless.checked = b.textContent.includes("Rootless");
+      updateD6();
+      d6Play.click();
+    });
+
+    updateD1(); updateD2(); updateD3(); updateD4(); updateD5(); updateD6();
+  </script>
+</body>
+</html>
