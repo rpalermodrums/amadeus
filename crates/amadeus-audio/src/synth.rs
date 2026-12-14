@@ -185,18 +185,26 @@ pub fn mix_voice(
                 (env * pan_l * trem_l, env * pan_r * trem_r)
             }
             SynthPatch::WarmPiano => {
-                // Felt-hammer acoustic grand piano:
-                // Unison detuned string pair + velocity-shaped harmonic bloom + woody felt hammer thump!
+                // Felt-hammer acoustic concert grand:
+                // Unison detuned string pair + register-aware harmonic softening (so high solo lines sing
+                // warmly instead of sounding glassy/thin!) + woody soundboard warmth + felt hammer thump.
+                let hi_tame = (520.0 / freq_hz.max(260.0)).powf(0.45).clamp(0.42, 1.0);
                 let unison = 0.56 * s1 + 0.44 * sxd;
-                let harmonics = (0.34 * (0.65 + 0.45 * bright) * s2 * h2_env)
-                    + (0.16 * bright * s3 * h3_env)
-                    + (0.075 * bright * bright * s4 * h3_env * h3_env)
-                    + (0.032 * bright * bright * s5 * tine_env);
+                let harmonics = (0.34 * (0.65 + 0.42 * bright) * hi_tame * s2 * h2_env)
+                    + (0.15 * bright * hi_tame * s3 * h3_env)
+                    + (0.068 * bright * bright * hi_tame * hi_tame * s4 * h3_env * h3_env)
+                    + (0.026 * bright * bright * hi_tame * hi_tame * s5 * tine_env);
                 // Soft felt-on-string impact + warm wooden soundboard body
-                let hammer = 0.13 * (0.5 + 0.6 * bright) * felt_transient;
-                // Subtle bass register richness
-                let low_warmth = if freq_hz < 220.0 { 0.14 * s2 * h2_env } else { 0.0 };
-                let sample = (unison + harmonics + low_warmth + hammer) * 0.56 * body_env;
+                let hammer = 0.12 * (0.5 + 0.55 * bright) * felt_transient;
+                // Rich wood soundboard body in bass & warm middle register
+                let body_warmth = if freq_hz < 220.0 {
+                    0.15 * s2 * h2_env
+                } else if freq_hz < 440.0 {
+                    0.07 * s2 * h2_env
+                } else {
+                    0.0
+                };
+                let sample = (unison + harmonics + body_warmth + hammer) * 0.58 * body_env;
                 let env = (sample * att * rel_env) as f32 * gain;
                 (env * pan_l, env * pan_r)
             }
@@ -388,6 +396,33 @@ pub fn mix_groove_drums(
         }
     };
 
+    // Crisp high-tuned acoustic maple jazz snare (265 Hz Bebop shell + delicate wire sizzle — NOT boom-bap!)
+    let mix_jazz_snare = |buf: &mut [f32], start_sec: f64, gain: f32, rng_s: &mut u64| {
+        let start_f = (start_sec * sr).round() as usize;
+        let dur_f = (0.14 * sr) as usize;
+        let end_f = (start_f + dur_f).min(buf_frames);
+        let mut lp = 0.0_f64;
+        let mut hp_prev = 0.0_f64;
+        let mut phase = 0.0_f64;
+        let inv_sr = 1.0 / sr;
+        for f in start_f..end_f {
+            let t = (f - start_f) as f64 / sr;
+            let raw = lcg_noise(rng_s);
+            let hp = raw - 0.78 * hp_prev;
+            hp_prev = raw;
+            lp += 0.48 * (hp - lp);
+            let freq = 265.0 + 48.0 * (-t / 0.010).exp();
+            phase += TAU * freq * inv_sr;
+            let shell = phase.sin() * (-t / 0.036).exp();
+            let wires = lp * (-t / 0.055).exp();
+            let env = if t < 0.0018 { t / 0.0018 } else { 1.0 };
+            let s = ((0.44 * shell + 0.66 * wires) * env) as f32 * 0.135 * gain;
+            let idx = f * 2;
+            buf[idx] += s * 0.78;
+            buf[idx + 1] += s * 0.64;
+        }
+    };
+
     // Dusty vintage hip-hop snare: warm resonant shell (195 Hz) + filtered crisp crack
     let mix_boombap_snare = |buf: &mut [f32], start_sec: f64, gain: f32, rng_s: &mut u64| {
         let start_f = (start_sec * sr).round() as usize;
@@ -424,32 +459,69 @@ pub fn mix_groove_drums(
                 let base_sec = b as f64 * spb;
                 // Subtle section-downbeat ride bloom on Bar 1 / 9 / 17 / 25!
                 let is_section_downbeat = bib == 0 && (bar % 8 == 0);
+                // Authentic Jimmy Cobb / Philly Joe Jones ride dynamics: breathe & push on 2 & 4!
                 let accent = if is_section_downbeat {
-                    1.22
+                    1.18
                 } else if bib == 1 || bib == 3 {
-                    1.04
-                } else {
+                    1.06
+                } else if bib == 0 {
                     0.82
+                } else {
+                    0.78
                 };
                 mix_ride_hit(out, base_sec, accent, bib == 0 && !is_section_downbeat, &mut rng);
-                if bib == 0 || bib == 2 {
-                    mix_kick(out, base_sec, if bib == 0 { 0.96 } else { 0.68 }, false);
+
+                // Authentic FEATHERED jazz bass drum on all 4 quarter notes (blends with upright bass
+                // instead of marching rock BOOM-rest-BOOM-rest!), plus gentle accent on section downbeats!
+                let feather_gain = if is_section_downbeat {
+                    0.62
+                } else if bib == 0 {
+                    0.42
+                } else {
+                    0.32
+                };
+                mix_kick(out, base_sec, feather_gain, false);
+
+                // Subtle 4-bar ride phrasing: occasional crisp "and of 1" skip on Bar 3 & Bar 7!
+                if bib == 0 && (bar % 4 == 2 || bar % 8 == 6) {
+                    let push1 = b as f64 + sw;
+                    if push1 < total_beats {
+                        mix_ride_hit(out, push1 * spb, 0.48, true, &mut rng);
+                    }
                 }
+
+                // Crisp 2 & 4 hi-hat chick + gentle brush whisper + breathing ride skip-beats!
                 if bib == 1 || bib == 3 {
-                    mix_hihat_chick(out, base_sec, 0.98, &mut rng);
-                    mix_brush_swish(out, base_sec, 0.85, &mut rng);
+                    mix_hihat_chick(out, base_sec, 0.96, &mut rng);
+                    mix_brush_swish(out, base_sec, 0.76, &mut rng);
                     let skip_beat = b as f64 + sw;
                     if skip_beat < total_beats {
-                        mix_ride_hit(out, skip_beat * spb, 0.60, true, &mut rng);
-                        // Musical 4-bar & 8-bar jazz drummer phrasing:
-                        // Soft conversational snare comping touch on "and of 4" into new 4/8-bar periods!
+                        // Vary ride skip gently on Bar 2 beat 2 for real human air
+                        let skip_vel = if bib == 1 && (bar % 4 == 1) { 0.42 } else { 0.62 };
+                        mix_ride_hit(out, skip_beat * spb, skip_vel, true, &mut rng);
+
+                        // Conversational acoustic jazz maple snare comping:
+                        // - Delicate ghosted "and of 2" touch on Bar 2 & Bar 6 (Philly Joe chatter!)
+                        // - Crisp setup on "and of 4" into every 4-bar and 8-bar period!
+                        if bib == 1 && (bar % 4 == 1) {
+                            mix_jazz_snare(out, skip_beat * spb, 0.28, &mut rng);
+                        }
                         if bib == 3 && (bar % 4 == 3) {
-                            let setup_gain = if bar % 8 == 7 { 0.34 } else { 0.22 };
-                            mix_boombap_snare(out, skip_beat * spb, setup_gain, &mut rng);
+                            let setup_gain = if bar % 8 == 7 { 0.56 } else { 0.34 };
+                            mix_jazz_snare(out, skip_beat * spb, setup_gain, &mut rng);
                             if bar % 8 == 7 {
-                                mix_kick(out, skip_beat * spb, 0.75, false);
+                                // Classic jazz "bomb" bass-drum kick on "and of 4" into the next 8-bar section!
+                                mix_kick(out, skip_beat * spb, 0.78, false);
                             }
                         }
+                    }
+                }
+
+                // Occasional soft snare comping ghost on "and of 3" of Bar 4 / Bar 8 leading into the setup!
+                if bib == 2 && (bar % 8 == 7) {
+                    let ghost3 = b as f64 + sw;
+                    if ghost3 < total_beats {
+                        mix_jazz_snare(out, ghost3 * spb, 0.24, &mut rng);
                     }
                 }
             }
