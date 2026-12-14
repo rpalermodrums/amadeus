@@ -136,16 +136,39 @@ pub fn render_timeline(
             let freq = tuning.freq_hz(ev.value.pitch);
 
             let mut gain = (ev.value.velocity as f32 / 127.0) * 0.24;
-            if group_len > 1 && rank + 1 == group_len {
-                gain *= melody_mult;
-            }
-            // Piano-bench stereo image: lower notes slightly left, upper notes slightly right
-            let pan = ((ev.value.pitch.semitones() as f32 - 48.0) / 36.0).clamp(-0.55, 0.55);
-
             let voice_patch = if config.upright_bass_voice0 && ev.value.voice_index == 0 {
                 SynthPatch::UprightBass
             } else {
                 config.patch
+            };
+
+            let pan = if config.upright_bass_voice0 {
+                match ev.value.voice_index {
+                    0 => {
+                        // Upright bass: warm, centered, solid foundation
+                        gain *= 1.32;
+                        -0.06
+                    }
+                    5 => {
+                        // Singing lead / solo melody: clear, expressive, front-and-center
+                        gain *= 1.48;
+                        0.14
+                    }
+                    _ => {
+                        // Comping piano/Rhodes: velvety, warm, tucked cleanly underneath lead
+                        gain *= 0.68;
+                        if group_len > 1 && rank + 1 == group_len {
+                            gain *= 1.12;
+                        }
+                        (((ev.value.pitch.semitones() as f32 - 58.0) / 36.0) - 0.14).clamp(-0.45, 0.18)
+                    }
+                }
+            } else {
+                if group_len > 1 && rank + 1 == group_len {
+                    gain *= melody_mult;
+                }
+                // Piano-bench stereo image: lower notes slightly left, upper notes slightly right
+                ((ev.value.pitch.semitones() as f32 - 48.0) / 36.0).clamp(-0.55, 0.55)
             };
             mix_voice(
                 &mut samples,
