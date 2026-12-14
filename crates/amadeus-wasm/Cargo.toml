@@ -11,7 +11,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 amadeus-core.workspace = true
 amadeus-io.workspace = true
-amadeus-audio = { path = "../amadeus-audio", default-features = false }
+amadeus-audio = { path = "../amadeus-audio", default-features = false, features = ["sf2"] }
 js-sys.workspace = true
 serde.workspace = true
 serde-wasm-bindgen.workspace = true

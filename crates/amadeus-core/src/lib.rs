@@ -22,7 +22,11 @@ pub mod voicing;
 pub use chords::{
     detect_chords, Alteration, Chord, ChordMatch, ChordQuality, Extension, Omission, SymbolStyle,
 };
-pub use counterpoint::{voice_lead_progression, VoiceLeadConfig, VoicedProgression, VoicingStyle};
+pub use counterpoint::{
+    builtin_cantus_firmi, solve_species_counterpoint, voice_lead_progression, CantusFirmusPreset,
+    CounterpointPosition, CounterpointSolution, CounterpointStep, SpeciesKind, VoiceLeadConfig,
+    VoicedProgression, VoicingStyle,
+};
 pub use error::TheoryError;
 pub use harmony::{
     analyze_chord_in_key, detect_cadence, CadenceKind, ChordAnalysis, HarmonicFunction,
@@ -40,7 +44,10 @@ pub use score_analysis::{
     tonnetz_histogram, tymoczko_voice_leading_distance, AmadeusParsimony, NctSummary,
     NeoRiemannianPath, NonChordToneKind, ScoreChordSpan, ScoreHarmonyReport, TriadNode,
 };
-pub use tuning::{EqualTemperament, FiveLimitJI, Pythagorean, TuningSystem};
+pub use tuning::{
+    compare_tunings, EqualTemperament, FiveLimitJI, Pythagorean, QuarterCommaMeantone, ScalaTuning,
+    SpelledEdo, TuningComparisonRow, TuningPitchMetric, TuningSystem,
+};
 pub use voicing::{
     analyze_voice_leading, apply_neo_riemannian, LowIntervalProfile, LowIntervalViolation,
     NeoRiemannianOp, VoiceLeadingReport, Voicing,

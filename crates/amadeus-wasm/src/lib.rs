@@ -2,13 +2,15 @@
 
 use amadeus_audio::{
     chord_to_timeline, progression_to_timeline, render_chord, render_progression, render_scale,
-    render_timeline, scale_to_timeline, AuditionConfig, SynthPatch,
+    render_timeline, render_timeline_sf2, scale_to_timeline, AuditionConfig, SynthPatch,
 };
 use amadeus_core::{
-    analyze_chord_in_key, analyze_notes_full, analyze_voice_leading, detect_cadence, detect_chords,
-    find_key, neo_riemannian_shortest_path, voice_lead_progression, Chord, EqualTemperament,
-    Fretboard, Key, Meter, Pitch, Rational, Scale, SymbolStyle, TimedEvent, Timeline,
-    VoiceLeadConfig, Voicing, VoicingStyle,
+    analyze_chord_in_key, analyze_notes_full, analyze_voice_leading, apply_neo_riemannian,
+    builtin_cantus_firmi, compare_tunings, detect_cadence, detect_chords, find_key,
+    neo_riemannian_shortest_path, solve_species_counterpoint, voice_lead_progression, Chord,
+    CounterpointPosition, EqualTemperament, FiveLimitJI, Fretboard, Key, Meter, NeoRiemannianOp,
+    Pitch, Pythagorean, QuarterCommaMeantone, Rational, Scale, SpeciesKind, SpelledEdo,
+    SymbolStyle, TimedEvent, Timeline, TuningSystem, VoiceLeadConfig, Voicing, VoicingStyle,
 };
 use amadeus_io::{
     decode_midi_pitched, decode_musicxml, encode_lilypond, encode_midi_bytes, encode_musicxml,
@@ -419,4 +421,187 @@ pub fn analyze_score_musicxml_js(xml: &str, window_beats: Option<u32>) -> Result
     let win = Rational::from_int(window_beats.unwrap_or(2).clamp(1, 8) as i64);
     let (_, report) = analyze_notes_full(&pitch_tl, win, None);
     serde_wasm_bindgen::to_value(&report).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "applyNeoRiemannian")]
+pub fn apply_neo_riemannian_js(chord_symbol: &str, op: &str) -> Result<String, JsValue> {
+    let ch: Chord = chord_symbol.parse().map_err(to_js_err)?;
+    let nr_op = match op.trim().to_ascii_uppercase().as_str() {
+        "P" => NeoRiemannianOp::P,
+        "L" => NeoRiemannianOp::L,
+        "R" => NeoRiemannianOp::R,
+        "N" => NeoRiemannianOp::N,
+        "S" => NeoRiemannianOp::S,
+        "H" => NeoRiemannianOp::H,
+        _ => return Err(JsValue::from_str("op must be P, L, R, N, S, or H")),
+    };
+    let out = apply_neo_riemannian(&ch, nr_op).map_err(to_js_err)?;
+    Ok(out.format(SymbolStyle::Ascii))
+}
+
+#[wasm_bindgen(js_name = "cantusFirmi")]
+pub fn cantus_firmi_js() -> Result<JsValue, JsValue> {
+    serde_wasm_bindgen::to_value(&builtin_cantus_firmi()).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "solveCounterpoint")]
+pub fn solve_counterpoint_js(
+    cantus_notes: Vec<String>,
+    key_str: &str,
+    species: &str,
+    position: &str,
+    bpm: f64,
+    piano: bool,
+) -> Result<JsValue, JsValue> {
+    let cf: Vec<Pitch> = cantus_notes
+        .iter()
+        .map(|s| s.parse::<Pitch>())
+        .collect::<Result<_, _>>()
+        .map_err(to_js_err)?;
+    let key: Key = key_str.parse().map_err(to_js_err)?;
+    let sp = if species.eq_ignore_ascii_case("second") || species == "2" {
+        SpeciesKind::Second
+    } else {
+        SpeciesKind::First
+    };
+    let pos = if position.eq_ignore_ascii_case("below") {
+        CounterpointPosition::Below
+    } else {
+        CounterpointPosition::Above
+    };
+    let sol = solve_species_counterpoint(&cf, &key, sp, pos).map_err(to_js_err)?;
+
+    let mut evs = Vec::new();
+    for step in &sol.steps {
+        let onset = Rational::from_int((step.bar_index as i64) * 2);
+        let cf_p: Pitch = step.cantus.parse().map_err(to_js_err)?;
+        evs.push(TimedEvent::new(
+            onset,
+            Rational::from_int(2),
+            NoteEvent::new(cf_p, 82).with_voice(0),
+        ));
+        if step.counterpoint.len() == 2 {
+            let p1: Pitch = step.counterpoint[0].parse().map_err(to_js_err)?;
+            let p2: Pitch = step.counterpoint[1].parse().map_err(to_js_err)?;
+            evs.push(TimedEvent::new(onset, Rational::ONE, NoteEvent::new(p1, 96).with_voice(1)));
+            evs.push(TimedEvent::new(onset + Rational::ONE, Rational::ONE, NoteEvent::new(p2, 92).with_voice(1)));
+        } else if let Some(p1_s) = step.counterpoint.first() {
+            let p1: Pitch = p1_s.parse().map_err(to_js_err)?;
+            evs.push(TimedEvent::new(onset, Rational::from_int(2), NoteEvent::new(p1, 96).with_voice(1)));
+        }
+    }
+    let tl = Timeline::from_events(evs);
+    let eff_bpm = bpm.clamp(50.0, 200.0);
+    let cfg = AuditionConfig {
+        bpm: eff_bpm,
+        swing_ratio: 0.50,
+        strum_ms: 0.0,
+        sample_rate: 32_000,
+        patch: if piano { SynthPatch::WarmPiano } else { SynthPatch::ElectricPiano },
+        tail_seconds: 0.85,
+        room_ambience: true,
+        ..Default::default()
+    };
+    let buf = render_timeline(&tl, &cfg, &EqualTemperament::default());
+
+    let obj = js_sys::Object::new();
+    let set = |k: &str, v: JsValue| -> Result<(), JsValue> {
+        js_sys::Reflect::set(&obj, &JsValue::from_str(k), &v).map(|_| ())
+    };
+    set("solution", serde_wasm_bindgen::to_value(&sol).map_err(to_js_err)?)?;
+    set("pcm", js_sys::Float32Array::from(buf.samples.as_slice()).into())?;
+    set("sampleRate", JsValue::from_f64(buf.sample_rate as f64))?;
+    set("durationSec", JsValue::from_f64((sol.steps.len() as f64 * 2.0) * (60.0 / eff_bpm)))?;
+    Ok(obj.into())
+}
+
+#[wasm_bindgen(js_name = "compareTunings")]
+pub fn compare_tunings_js(pitch_names: Vec<String>, tonic_name: &str) -> Result<JsValue, JsValue> {
+    let pitches: Vec<Pitch> = pitch_names
+        .iter()
+        .map(|s| s.parse::<Pitch>())
+        .collect::<Result<_, _>>()
+        .map_err(to_js_err)?;
+    let tonic: Pitch = tonic_name.parse().map_err(to_js_err)?;
+    serde_wasm_bindgen::to_value(&compare_tunings(&pitches, tonic)).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "renderTunedPitchesPcm")]
+pub fn render_tuned_pitches_pcm_js(
+    pitch_names: Vec<String>,
+    tuning_id: &str,
+    tonic_name: &str,
+    bpm: f64,
+    piano: bool,
+) -> Result<js_sys::Float32Array, JsValue> {
+    let pitches: Vec<Pitch> = pitch_names
+        .iter()
+        .map(|s| s.parse::<Pitch>())
+        .collect::<Result<_, _>>()
+        .map_err(to_js_err)?;
+    let tonic: Pitch = tonic_name.parse().map_err(to_js_err)?;
+
+    // Play arpeggiated entry then sustained pure block chord so acoustic beating (or beatlessness!) is crystal clear!
+    let mut evs = Vec::new();
+    for (i, &p) in pitches.iter().enumerate() {
+        evs.push(TimedEvent::new(
+            Rational::new(i as i64, 2).unwrap(),
+            Rational::new(5, 2).unwrap(),
+            NoteEvent::new(p, 84).with_voice(i),
+        ));
+    }
+    let block_start = Rational::from_int(((pitches.len() as i64) + 1) / 2 + 1);
+    for (i, &p) in pitches.iter().enumerate() {
+        evs.push(TimedEvent::new(
+            block_start,
+            Rational::from_int(4),
+            NoteEvent::new(p, 92).with_voice(i),
+        ));
+    }
+    let tl = Timeline::from_events(evs);
+    let cfg = AuditionConfig {
+        bpm: bpm.clamp(50.0, 180.0),
+        swing_ratio: 0.50,
+        strum_ms: 0.0,
+        sample_rate: 44_100,
+        patch: if piano { SynthPatch::WarmPiano } else { SynthPatch::ElectricPiano },
+        tail_seconds: 1.1,
+        room_ambience: true,
+        ..Default::default()
+    };
+
+    let tuning_box: Box<dyn TuningSystem> = match tuning_id.to_ascii_lowercase().as_str() {
+        "ji5" | "ji" | "just" => Box::new(FiveLimitJI::from_tonic(tonic, 440.0)),
+        "pyth" | "pythagorean" => Box::new(Pythagorean::default()),
+        "meantone" => Box::new(QuarterCommaMeantone::default()),
+        "19edo" => Box::new(SpelledEdo::edo19(440.0)),
+        "31edo" => Box::new(SpelledEdo::edo31(440.0)),
+        _ => Box::new(EqualTemperament::default()),
+    };
+    let buf = render_timeline(&tl, &cfg, tuning_box.as_ref());
+    Ok(js_sys::Float32Array::from(buf.samples.as_slice()))
+}
+
+#[wasm_bindgen(js_name = "renderProgressionSf2Pcm")]
+pub fn render_progression_sf2_pcm_js(
+    symbols: Vec<String>,
+    sf2_bytes: &[u8],
+    program: i32,
+    bpm: f64,
+) -> Result<js_sys::Float32Array, JsValue> {
+    let chords: Vec<Chord> = symbols
+        .iter()
+        .map(|s| s.parse())
+        .collect::<Result<_, _>>()
+        .map_err(to_js_err)?;
+    let tl = progression_to_timeline(&chords, 3, Rational::from_int(2));
+    let cfg = AuditionConfig {
+        bpm: bpm.clamp(45.0, 240.0),
+        swing_ratio: 0.50,
+        sample_rate: 44_100,
+        tail_seconds: 1.0,
+        ..Default::default()
+    };
+    let buf = render_timeline_sf2(&tl, sf2_bytes, &cfg, program).map_err(to_js_err)?;
+    Ok(js_sys::Float32Array::from(buf.samples.as_slice()))
 }
