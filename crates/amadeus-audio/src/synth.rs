@@ -12,6 +12,12 @@ pub enum SynthPatch {
     ElectricPiano,
     WarmPiano,
     UprightBass,
+    /// Warm breathy jazz Tenor Sax / Horn (woody reed harmonics + breath chiff + delayed vibrato).
+    TenorSax,
+    /// Hollow-body archtop jazz guitar (Grant Green / Wes Montgomery warm plectrum + spruce body).
+    JazzGuitar,
+    /// Felt-mallet Vibraphone (Milt Jackson crystalline bar + gentle 5.4 Hz motor vibrato).
+    Vibraphone,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -52,11 +58,17 @@ pub fn mix_voice(
         SynthPatch::ElectricPiano => 0.42,
         SynthPatch::WarmPiano => 0.52,
         SynthPatch::UprightBass => 0.24,
+        SynthPatch::TenorSax => 0.13,
+        SynthPatch::JazzGuitar => 0.34,
+        SynthPatch::Vibraphone => 0.72,
     };
     let attack_sec = match patch {
         SynthPatch::UprightBass => 0.0035,
         SynthPatch::ElectricPiano => 0.0045,
         SynthPatch::WarmPiano => 0.0035,
+        SynthPatch::TenorSax => 0.022,
+        SynthPatch::JazzGuitar => 0.004,
+        SynthPatch::Vibraphone => 0.006,
     };
     let total_sec = dur_sec + release_sec;
 
@@ -89,6 +101,10 @@ pub fn mix_voice(
         ^ 0xA5A5_5A5A_1234_5678;
     let mut felt_lp = 0.0_f64;
     let mut bass_phase = 0.0_f64;
+    let mut sax_phase = 0.0_f64;
+    let mut tone_lp = 0.0_f64;
+    let mut breath_lp = 0.0_f64;
+    let mut breath_hp_prev = 0.0_f64;
 
     // Precompute exponential decay multipliers per sample (eliminates costly per-sample `exp()`!)
     let inv_sr = 1.0 / sr;
@@ -223,6 +239,74 @@ pub fn mix_voice(
                 let env = (sample * att * rel_env) as f32 * gain;
                 (env * pan_l, env * pan_r)
             }
+            SynthPatch::TenorSax => {
+                // Warm Hank Mobley / Ben Webster acoustic Tenor Saxophone:
+                // Subtle lip scoop-in (-0.9% -> 0 in 22ms) + delayed lyrical vibrato (5.0 Hz after 190ms)
+                // + woody low-pass reed formant + airy breath chiff!
+                let t_sec = local as f64 * inv_sr;
+                let vib_depth = ((t_sec - 0.19).max(0.0) / 0.28).min(1.0) * 0.0055;
+                let vib = (TAU * 5.0 * t_sec).sin() * vib_depth;
+                let scoop = -0.009 * (-t_sec / 0.022).exp();
+                let inst_freq = freq_hz * (1.0 + scoop + vib);
+                sax_phase += TAU * inst_freq * inv_sr;
+                let (xs1, xc1) = sax_phase.sin_cos();
+                let xs2 = 2.0 * xs1 * xc1;
+                let xc2 = 2.0 * xc1 * xc1 - 1.0;
+                let xs3 = xs1 * (2.0 * xc2 + 1.0);
+                let xs4 = 2.0 * xs2 * xc2;
+                let xs5 = xs1 * (4.0 * xc2 * xc2 + 2.0 * xc2 - 1.0);
+                // Warm saxophone reed harmonic balance (rich 2nd & 3rd, gentle upper warmth)
+                let hi_tame = (520.0 / freq_hz.max(180.0)).powf(0.50).clamp(0.35, 1.0);
+                let reed_raw = 0.64 * xs1
+                    + 0.44 * (0.65 + 0.45 * bright) * hi_tame * xs2
+                    + 0.26 * bright * hi_tame * xs3
+                    + 0.12 * bright * hi_tame * hi_tame * xs4
+                    + 0.05 * bright * hi_tame * hi_tame * xs5;
+                // Warm horn bell low-pass (~1.5 kHz) eliminates any synthetic buzz!
+                let lp_alpha = (0.20 + 0.14 * bright * hi_tame).clamp(0.14, 0.38);
+                tone_lp += lp_alpha * (reed_raw - tone_lp);
+                // Soft breathy chiff (slightly louder on attack, delicate whisper during sustain!)
+                let n = lcg_noise(&mut rng);
+                let bhp = n - 0.80 * breath_hp_prev;
+                breath_hp_prev = n;
+                breath_lp += 0.34 * (bhp - breath_lp);
+                let breath = breath_lp * (0.045 + 0.11 * (-t_sec / 0.028).exp());
+                // Natural lung sustain envelope (gentle bloom then subtle breath taper)
+                let breath_env = 0.90 + 0.10 * (1.0 - (-t_sec / 0.12).exp()) * (-t_sec / 2.2).exp();
+                let sample = (tone_lp + breath) * 0.72 * breath_env;
+                let env = (sample * att * rel_env) as f32 * gain;
+                (env * pan_l, env * pan_r)
+            }
+            SynthPatch::JazzGuitar => {
+                // Warm Grant Green / Wes Montgomery hollow-body Gibson L-5 archtop jazz guitar:
+                // Thumb/plectrum wood pluck -> singing dark hollow-body warmth -> pure singing tail!
+                let hi_tame = (480.0 / freq_hz.max(180.0)).powf(0.45).clamp(0.40, 1.0);
+                let pluck_raw = 0.68 * s1
+                    + 0.42 * (0.60 + 0.45 * bright) * hi_tame * s2 * h2_env
+                    + 0.16 * bright * hi_tame * s3 * h3_env
+                    + 0.06 * bright * hi_tame * s4 * tine_env
+                    + 0.15 * felt_transient;
+                // Warm neck-humbucker tone rolloff (classic dark-sweet jazz guitar tone knob at ~6!)
+                let g_alpha = (0.24 + 0.16 * bright * hi_tame).clamp(0.18, 0.42);
+                tone_lp += g_alpha * (pluck_raw - tone_lp);
+                // Hollow spruce archtop decays a touch quicker than a grand piano
+                let guitar_decay = body_env * (0.55 + 0.45 * h2_env);
+                let sample = tone_lp * 0.84 * guitar_decay;
+                let env = (sample * att * rel_env) as f32 * gain;
+                (env * pan_l, env * pan_r)
+            }
+            SynthPatch::Vibraphone => {
+                // Milt Jackson felt-mallet Vibraphone:
+                // Soft yarn-mallet impact + pure aluminum bar fundamental + fleeting 4th harmonic chime
+                // + classic 5.4 Hz motor-fan vibrato!
+                let t_sec = local as f64 * inv_sr;
+                let motor = 1.0 + 0.13 * (TAU * 5.4 * t_sec).sin();
+                let mallet = 0.08 * felt_transient * hammer_env;
+                let chime = 0.19 * bright * s4 * tine_env;
+                let bar = (0.82 * s1 + 0.09 * s2 * h3_env + chime + mallet) * body_env * motor;
+                let env = (bar * 0.78 * att * rel_env) as f32 * gain;
+                (env * pan_l, env * pan_r)
+            }
         };
 
         let idx = frame * 2;
@@ -302,10 +386,11 @@ pub fn mix_groove_drums(
             let hp = raw - 0.78 * hp_prev;
             hp_prev = raw;
             lp += 0.42 * (hp - lp);
-            let ping = 0.24 * (TAU * 2420.0 * f_scale * t).sin() * (-t / 0.040).exp()
-                + 0.19 * (TAU * 3680.0 * f_scale * t).sin() * (-t / 0.055).exp()
-                + 0.14 * (TAU * 5110.0 * f_scale * t).sin() * (-t / 0.070).exp()
-                + 0.10 * (TAU * 6730.0 * f_scale * t).sin() * (-t / 0.050).exp();
+            let ping = 0.18 * (TAU * 1760.0 * f_scale * t).sin() * (-t / 0.016).exp()
+                + 0.22 * (TAU * 2420.0 * f_scale * t).sin() * (-t / 0.042).exp()
+                + 0.18 * (TAU * 3680.0 * f_scale * t).sin() * (-t / 0.056).exp()
+                + 0.13 * (TAU * 5110.0 * f_scale * t).sin() * (-t / 0.068).exp()
+                + 0.08 * (TAU * 6730.0 * f_scale * t).sin() * (-t / 0.048).exp();
             let wash = 0.38 * lp * (-t / 0.145).exp();
             let env = if t < 0.0025 { t / 0.0025 } else { 1.0 };
             let s = ((ping + wash) * env) as f32 * accent * 0.068;

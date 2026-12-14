@@ -42,6 +42,9 @@ pub struct AuditionConfig {
     pub sample_rate: u32,
     pub tail_seconds: f64,
     pub patch: SynthPatch,
+    /// Optional separate lead instrument patch for `voice_index == 5` (e.g. `TenorSax`, `JazzGuitar`, `Vibraphone`),
+    /// turning the trio into a realistic stereo Jazz Quartet with crystal-clear timbre separation!
+    pub solo_patch: Option<SynthPatch>,
     /// Optional subtle acoustic jazz ride cymbal + 2/4 hi-hat swing pulse.
     pub swing_drums: bool,
     /// Drum groove style when `swing_drums` is enabled.
@@ -65,6 +68,7 @@ impl Default for AuditionConfig {
             sample_rate: 44_100,
             tail_seconds: 0.65,
             patch: SynthPatch::ElectricPiano,
+            solo_patch: None,
             swing_drums: false,
             drum_groove: DrumGroove::Swing,
             min_total_beats: None,
@@ -196,6 +200,8 @@ pub fn render_timeline(
             let mut gain = (ev.value.velocity as f32 / 127.0) * 0.24;
             let voice_patch = if config.upright_bass_voice0 && ev.value.voice_index == 0 {
                 SynthPatch::UprightBass
+            } else if ev.value.voice_index == 5 {
+                config.solo_patch.unwrap_or(config.patch)
             } else {
                 config.patch
             };
@@ -208,17 +214,23 @@ pub fn render_timeline(
                         -0.06
                     }
                     5 => {
-                        // Singing lead / solo melody: clear, expressive, front-and-center
-                        gain *= 1.48;
-                        0.14
+                        // Singing front-line soloist: balanced per instrument so Horn/Guitar/Vibes/Piano
+                        // sit intimately above the comping with zero harshness!
+                        gain *= match voice_patch {
+                            SynthPatch::TenorSax => 1.34,
+                            SynthPatch::JazzGuitar => 1.46,
+                            SynthPatch::Vibraphone => 1.32,
+                            _ => 1.44,
+                        };
+                        0.12
                     }
                     _ => {
-                        // Comping piano/Rhodes: velvety, warm, tucked cleanly underneath lead
-                        gain *= 0.68;
+                        // Comping piano/Rhodes: velvety, warm, tucked cleanly underneath soloist!
+                        gain *= 0.66;
                         if group_len > 1 && rank + 1 == group_len {
                             gain *= 1.12;
                         }
-                        (((ev.value.pitch.semitones() as f32 - 58.0) / 36.0) - 0.14).clamp(-0.45, 0.18)
+                        (((ev.value.pitch.semitones() as f32 - 58.0) / 36.0) - 0.16).clamp(-0.46, 0.14)
                     }
                 }
             } else {
