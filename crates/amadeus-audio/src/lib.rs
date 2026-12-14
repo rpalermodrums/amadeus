@@ -29,4 +29,4 @@ pub use render::{
 };
 #[cfg(feature = "sf2")]
 pub use sf2::render_timeline_sf2;
-pub use synth::SynthPatch;
+pub use synth::{DrumGroove, SynthPatch};

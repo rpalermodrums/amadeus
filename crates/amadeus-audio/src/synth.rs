@@ -13,6 +13,15 @@ pub enum SynthPatch {
     UprightBass,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum DrumGroove {
+    #[default]
+    Swing,
+    Bossa,
+    BoomBap,
+    BalladBrushes,
+}
+
 /// Render a single musical voice additively into an interleaved stereo buffer (`L, R, L, R...`).
 pub fn mix_voice(
     out: &mut [f32],
@@ -119,12 +128,24 @@ pub fn mix_swing_drums(
     bpm: f64,
     swing_ratio: f64,
 ) {
+    mix_groove_drums(out, sample_rate, total_beats, bpm, swing_ratio, DrumGroove::Swing);
+}
+
+/// Mix a zero-asset drum groove (`Swing`, `Bossa`, `BoomBap`, or `BalladBrushes`) over `total_beats`.
+pub fn mix_groove_drums(
+    out: &mut [f32],
+    sample_rate: u32,
+    total_beats: f64,
+    bpm: f64,
+    swing_ratio: f64,
+    groove: DrumGroove,
+) {
     let sr = sample_rate as f64;
     let spb = 60.0 / bpm;
     let buf_frames = out.len() / 2;
     let num_beats = total_beats.ceil() as usize;
 
-    // Deterministic lightweight noise generator for warm bronze cymbal shimmer
+    // Deterministic lightweight noise generator for warm bronze cymbal shimmer & dusty snare
     let mut rng: u64 = 0x1234_5678_9ABC_DEF0;
     let mut next_noise = || -> f64 {
         rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
@@ -138,7 +159,6 @@ pub fn mix_swing_drums(
         let mut prev_n = 0.0_f64;
         for f in start_f..end_f {
             let t = (f - start_f) as f64 / sr;
-            // High-passed shimmer + bronze inharmonic bell partials
             let raw = rng_fn();
             let hp = raw - 0.82 * prev_n;
             prev_n = raw;
@@ -149,13 +169,12 @@ pub fn mix_swing_drums(
             let env = if t < 0.002 { t / 0.002 } else { 1.0 };
             let s = ((ping + wash) * env) as f32 * accent * 0.075;
             let idx = f * 2;
-            // Ride sits slightly right like a real jazz drum kit!
             buf[idx] += s * 0.52;
             buf[idx + 1] += s * 0.85;
         }
     };
 
-    let mix_hihat_chick = |buf: &mut [f32], start_sec: f64, rng_fn: &mut dyn FnMut() -> f64| {
+    let mix_hihat_chick = |buf: &mut [f32], start_sec: f64, gain: f32, rng_fn: &mut dyn FnMut() -> f64| {
         let start_f = (start_sec * sr).round() as usize;
         let dur_f = (0.065 * sr) as usize;
         let end_f = (start_f + dur_f).min(buf_frames);
@@ -165,63 +184,180 @@ pub fn mix_swing_drums(
             let raw = rng_fn();
             let hp = raw - 0.88 * prev_n;
             prev_n = raw;
-            let s = (hp * (-t / 0.018).exp()) as f32 * 0.055;
+            let s = (hp * (-t / 0.016).exp()) as f32 * 0.055 * gain;
             let idx = f * 2;
-            // Hi-hat sits slightly left!
             buf[idx] += s * 0.82;
             buf[idx + 1] += s * 0.55;
         }
     };
 
-    let mix_kick_feather = |buf: &mut [f32], start_sec: f64, gain: f32| {
-        // Subtle acoustic jazz "feathered" bass drum on beats 1 & 3 (warm 58–95 Hz body thump)
+    let mix_kick = |buf: &mut [f32], start_sec: f64, gain: f32, punch: bool| {
         let start_f = (start_sec * sr).round() as usize;
-        let dur_f = (0.14 * sr) as usize;
+        let dur_f = (if punch { 0.20 } else { 0.14 } * sr) as usize;
         let end_f = (start_f + dur_f).min(buf_frames);
         for f in start_f..end_f {
             let t = (f - start_f) as f64 / sr;
-            let freq = 54.0 + 48.0 * (-t / 0.022).exp();
-            let env = if t < 0.004 { t / 0.004 } else { (-t / 0.048).exp() };
-            let s = ((TAU * freq * t).sin() * env) as f32 * gain * 0.085;
+            let (base_hz, sweep_hz, sweep_tau, decay_tau, level) = if punch {
+                (48.0, 96.0, 0.018, 0.085, 0.24)
+            } else {
+                (54.0, 48.0, 0.022, 0.048, 0.085)
+            };
+            let freq = base_hz + sweep_hz * (-t / sweep_tau).exp();
+            let env = if t < 0.003 { t / 0.003 } else { (-t / decay_tau).exp() };
+            let thump = (TAU * freq * t).sin() + if punch { 0.25 * (TAU * freq * 2.0 * t).sin() * (-t / 0.025).exp() } else { 0.0 };
+            let s = (thump * env) as f32 * gain * level;
             let idx = f * 2;
             buf[idx] += s * 0.72;
             buf[idx + 1] += s * 0.72;
         }
     };
 
-    let mix_brush_swish = |buf: &mut [f32], start_sec: f64, rng_fn: &mut dyn FnMut() -> f64| {
-        // Soft warm brushed-snare air swish on beats 2 & 4
+    let mix_brush_swish = |buf: &mut [f32], start_sec: f64, gain: f32, rng_fn: &mut dyn FnMut() -> f64| {
         let start_f = (start_sec * sr).round() as usize;
-        let dur_f = (0.12 * sr) as usize;
+        let dur_f = (0.14 * sr) as usize;
         let end_f = (start_f + dur_f).min(buf_frames);
         let mut lp = 0.0_f64;
         for f in start_f..end_f {
             let t = (f - start_f) as f64 / sr;
             let n = rng_fn();
             lp = lp + 0.28 * (n - lp);
-            let env = if t < 0.015 { t / 0.015 } else { (-((t - 0.015) / 0.045)).exp() };
-            let s = (lp * env) as f32 * 0.036;
+            let env = if t < 0.016 { t / 0.016 } else { (-((t - 0.016) / 0.052)).exp() };
+            let s = (lp * env) as f32 * 0.036 * gain;
             let idx = f * 2;
             buf[idx] += s * 0.78;
             buf[idx + 1] += s * 0.64;
         }
     };
 
-    for b in 0..num_beats {
-        let beat_in_bar = b % 4;
-        let base_sec = b as f64 * spb;
-        // Classic jazz ride pattern: beat 1, beat 2, skip-beat 2&, beat 3, beat 4, skip-beat 4&
-        let accent = if beat_in_bar == 1 || beat_in_bar == 3 { 1.05 } else { 0.85 };
-        mix_ride_hit(out, base_sec, accent, &mut next_noise);
-        if beat_in_bar == 0 || beat_in_bar == 2 {
-            mix_kick_feather(out, base_sec, if beat_in_bar == 0 { 1.0 } else { 0.72 });
+    let mix_rim_click = |buf: &mut [f32], start_sec: f64, gain: f32| {
+        let start_f = (start_sec * sr).round() as usize;
+        let dur_f = (0.045 * sr) as usize;
+        let end_f = (start_f + dur_f).min(buf_frames);
+        for f in start_f..end_f {
+            let t = (f - start_f) as f64 / sr;
+            let env = (-t / 0.0085).exp();
+            let wood = 0.65 * (TAU * 980.0 * t).sin() + 0.35 * (TAU * 1760.0 * t).sin();
+            let s = (wood * env) as f32 * 0.11 * gain;
+            let idx = f * 2;
+            buf[idx] += s * 0.78;
+            buf[idx + 1] += s * 0.62;
         }
-        if beat_in_bar == 1 || beat_in_bar == 3 {
-            mix_hihat_chick(out, base_sec, &mut next_noise);
-            mix_brush_swish(out, base_sec, &mut next_noise);
-            let skip_sec = (b as f64 + swing_ratio.clamp(0.55, 0.67)) * spb;
-            if (b as f64 + swing_ratio) < total_beats {
-                mix_ride_hit(out, skip_sec, 0.62, &mut next_noise);
+    };
+
+    let mix_boombap_snare = |buf: &mut [f32], start_sec: f64, gain: f32, rng_fn: &mut dyn FnMut() -> f64| {
+        let start_f = (start_sec * sr).round() as usize;
+        let dur_f = (0.17 * sr) as usize;
+        let end_f = (start_f + dur_f).min(buf_frames);
+        let mut lp = 0.0_f64;
+        for f in start_f..end_f {
+            let t = (f - start_f) as f64 / sr;
+            let raw = rng_fn();
+            lp = lp + 0.48 * (raw - lp);
+            let body = (TAU * (188.0 + 45.0 * (-t / 0.015).exp()) * t).sin() * (-t / 0.042).exp();
+            let snap = lp * (-t / 0.068).exp();
+            let env = if t < 0.002 { t / 0.002 } else { 1.0 };
+            let s = ((0.48 * body + 0.65 * snap) * env) as f32 * 0.19 * gain;
+            let idx = f * 2;
+            buf[idx] += s * 0.74;
+            buf[idx + 1] += s * 0.70;
+        }
+    };
+
+    match groove {
+        DrumGroove::Swing => {
+            for b in 0..num_beats {
+                let beat_in_bar = b % 4;
+                let base_sec = b as f64 * spb;
+                let accent = if beat_in_bar == 1 || beat_in_bar == 3 { 1.05 } else { 0.85 };
+                mix_ride_hit(out, base_sec, accent, &mut next_noise);
+                if beat_in_bar == 0 || beat_in_bar == 2 {
+                    mix_kick(out, base_sec, if beat_in_bar == 0 { 1.0 } else { 0.72 }, false);
+                }
+                if beat_in_bar == 1 || beat_in_bar == 3 {
+                    mix_hihat_chick(out, base_sec, 1.0, &mut next_noise);
+                    mix_brush_swish(out, base_sec, 1.0, &mut next_noise);
+                    let skip_beat = b as f64 + swing_ratio.clamp(0.55, 0.67);
+                    if skip_beat < total_beats {
+                        mix_ride_hit(out, skip_beat * spb, 0.62, &mut next_noise);
+                    }
+                }
+            }
+        }
+        DrumGroove::Bossa => {
+            let clave_hits: [f64; 5] = [0.0, 1.5, 3.0, 5.0, 6.5];
+            let num_two_bars = (total_beats / 8.0).ceil() as usize;
+            for b in 0..num_beats {
+                let base_sec = b as f64 * spb;
+                mix_hihat_chick(out, base_sec, 0.52, &mut next_noise);
+                let off_beat = b as f64 + 0.5;
+                if off_beat < total_beats {
+                    mix_hihat_chick(out, off_beat * spb, 0.36, &mut next_noise);
+                }
+                let bib = b % 4;
+                if bib == 0 || bib == 2 {
+                    mix_kick(out, base_sec, if bib == 0 { 1.0 } else { 0.82 }, false);
+                }
+                if bib == 1 || bib == 3 {
+                    let surdo_pick = b as f64 + 0.5;
+                    if surdo_pick < total_beats {
+                        mix_kick(out, surdo_pick * spb, 0.62, false);
+                    }
+                }
+            }
+            for pair in 0..num_two_bars {
+                for &offset in &clave_hits {
+                    let pos = pair as f64 * 8.0 + offset;
+                    if pos < total_beats {
+                        mix_rim_click(out, pos * spb, 0.92);
+                    }
+                }
+            }
+        }
+        DrumGroove::BoomBap => {
+            let num_bars = (total_beats / 4.0).ceil() as usize;
+            let sw = swing_ratio.clamp(0.57, 0.64);
+            for bar in 0..num_bars {
+                let b0 = bar as f64 * 4.0;
+                for beat in 0..4 {
+                    let pos = b0 + beat as f64;
+                    if pos < total_beats {
+                        mix_hihat_chick(out, pos * spb, if beat % 2 == 0 { 0.88 } else { 0.62 }, &mut next_noise);
+                    }
+                    let off = pos + sw;
+                    if off < total_beats {
+                        mix_hihat_chick(out, off * spb, 0.45, &mut next_noise);
+                    }
+                }
+                for &(sn_off, gain) in &[(1.0, 1.0_f32), (3.0, 0.95_f32)] {
+                    let pos = b0 + sn_off;
+                    if pos < total_beats {
+                        mix_boombap_snare(out, pos * spb + 0.005, gain, &mut next_noise);
+                    }
+                }
+                let kicks: &[(f64, f32)] = if bar % 2 == 0 {
+                    &[(0.0, 1.0), (1.0 + sw, 0.78), (2.5, 0.90)]
+                } else {
+                    &[(0.0, 1.0), (0.0 + sw, 0.55), (2.0, 0.88), (2.0 + sw, 0.72)]
+                };
+                for &(k_off, gain) in kicks {
+                    let pos = b0 + k_off;
+                    if pos < total_beats {
+                        mix_kick(out, pos * spb, gain, true);
+                    }
+                }
+            }
+        }
+        DrumGroove::BalladBrushes => {
+            for b in 0..num_beats {
+                let bib = b % 4;
+                let base_sec = b as f64 * spb;
+                mix_brush_swish(out, base_sec, if bib == 1 || bib == 3 { 1.05 } else { 0.65 }, &mut next_noise);
+                if bib == 0 {
+                    mix_kick(out, base_sec, 0.55, false);
+                }
+                if bib == 1 || bib == 3 {
+                    mix_ride_hit(out, base_sec, 0.42, &mut next_noise);
+                }
             }
         }
     }

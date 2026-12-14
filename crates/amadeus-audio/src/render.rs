@@ -4,7 +4,7 @@ use amadeus_core::{Chord, EqualTemperament, Rational, Scale, TimedEvent, Timelin
 use amadeus_io::{apply_swing_qn, NoteEvent};
 use serde::{Deserialize, Serialize};
 
-use crate::synth::{apply_room_ambience, mix_swing_drums, mix_voice, soft_limit, SynthPatch};
+use crate::synth::{apply_room_ambience, mix_groove_drums, mix_voice, soft_limit, DrumGroove, SynthPatch};
 
 /// Interleaved stereo floating-point PCM buffer (`L, R, L, R...`).
 #[derive(Debug, Clone)]
@@ -44,6 +44,10 @@ pub struct AuditionConfig {
     pub patch: SynthPatch,
     /// Optional subtle acoustic jazz ride cymbal + 2/4 hi-hat swing pulse.
     pub swing_drums: bool,
+    /// Drum groove style when `swing_drums` is enabled.
+    pub drum_groove: DrumGroove,
+    /// Optional exact minimum musical length (in beats) so continuous barline loops stay sample-accurate.
+    pub min_total_beats: Option<f64>,
     /// Render `voice_index == 0` using acoustic `UprightBass` for real jazz trio separation.
     pub upright_bass_voice0: bool,
     /// Subtle stereo concert-room warmth.
@@ -62,6 +66,8 @@ impl Default for AuditionConfig {
             tail_seconds: 0.65,
             patch: SynthPatch::ElectricPiano,
             swing_drums: false,
+            drum_groove: DrumGroove::Swing,
+            min_total_beats: None,
             upright_bass_voice0: false,
             room_ambience: true,
         }
@@ -88,7 +94,8 @@ pub fn render_timeline(
 ) -> StereoBuffer {
     let bpm = config.bpm.clamp(20.0, 400.0);
     let sec_per_qn = 60.0 / bpm;
-    let total_qn = apply_swing_qn(timeline.total_duration().to_f64(), config.swing_ratio);
+    let raw_beats = timeline.total_duration().to_f64().max(config.min_total_beats.unwrap_or(0.0));
+    let total_qn = apply_swing_qn(raw_beats, config.swing_ratio);
     let total_sec = (total_qn * sec_per_qn + config.tail_seconds).max(0.25);
     let total_frames = (total_sec * config.sample_rate as f64).ceil() as usize;
     let mut samples = vec![0.0_f32; total_frames * 2];
@@ -155,12 +162,13 @@ pub fn render_timeline(
     }
 
     if config.swing_drums {
-        mix_swing_drums(
+        mix_groove_drums(
             &mut samples,
             config.sample_rate,
-            timeline.total_duration().to_f64(),
+            raw_beats,
             bpm,
             config.swing_ratio,
+            config.drum_groove,
         );
     }
     if config.room_ambience {
