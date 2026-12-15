@@ -46,9 +46,12 @@ pub fn pitch_to_kern(p: Pitch) -> String {
     s
 }
 
+/// Parsed Humdrum `**kern` subtoken (`duration_qn`, `pitch`, `tie_start`, `tie_cont_or_end`).
+type ParsedKernSubtoken = (Rational, Option<Pitch>, bool, bool);
+
 /// Parse a single Humdrum `**kern` subtoken into `(duration_qn, Option<Pitch>, tie_flags)`.
 /// Returns `Ok(None)` for grace notes (`q`/`Q`) or non-rhythmic tokens.
-fn parse_kern_subtoken(tok: &str) -> Result<Option<(Rational, Option<Pitch>, bool, bool)>, IoError> {
+fn parse_kern_subtoken(tok: &str) -> Result<Option<ParsedKernSubtoken>, IoError> {
     if tok.is_empty() || tok == "." {
         return Ok(None);
     }
@@ -108,11 +111,11 @@ fn parse_kern_subtoken(tok: &str) -> Result<Option<(Rational, Option<Pitch>, boo
     for ch in rem.chars() {
         if let Some(lc) = letter_char {
             if ch == lc {
-                letter_count += 1;
+                letter_count = letter_count.saturating_add(1).min(8);
             } else if ch == '#' {
-                alter += 1;
+                alter = alter.saturating_add(1).min(4);
             } else if ch == '-' {
-                alter -= 1;
+                alter = alter.saturating_sub(1).max(-4);
             } else if ch == 'n' {
                 alter = 0;
             }

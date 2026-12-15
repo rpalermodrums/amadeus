@@ -1,17 +1,176 @@
 # `amadeus`
 
-A pure-Rust general music theory core with first-class **Python (`PyO3` / `maturin`)**, **WebAssembly (`wasm-bindgen` / `tsify`)**, and **TypeScript** bindings, plus built-in MIDI, MusicXML, LilyPond, WAV export, and zero-asset immediate audio auditioning.
+**`amadeus`** is a pure-Rust algebraic music theory engine with first-class **Python**, **TypeScript / WebAssembly**, **CLI**, **AudioWorklet**, and **DAW plugin (CLAP / VST3)** targets — complete with notation I/O and zero-asset instant audio auditioning.
 
-Named after **Wolfgang Amadeus Mozart**.
+Named after **Wolfgang Amadeus Mozart**, `amadeus` models pitch, harmony, voice leading, counterpoint, microtonal tuning, and score structure with exact mathematics — zero floating-point drift in rhythm, zero enharmonic confusion between `F♯` and `G♭`, and zero external audio assets required to hear every idea immediately.
+
+> Looking for Barry Harris 6th-diminished jazz harmony, bebop melody synthesis, and interactive improvisation? See sister project **[`barry`](../barry)**, built directly on top of `amadeus`.
+
+---
+
+## Key Capabilities
+
+- **Enharmonic-Exact Pitch & Rhythm Algebra (`amadeus-core`)**
+  - $SL_2(\mathbb{Z})$ `(fifths, octaves)` spelled pitch lattice and abelian interval group (`C♯4 ≠ D♭4`, exact `respell`, exact `Rational` beats via `i128`-widened arithmetic).
+  - **Contextual MIDI Pitch Spelling (`PS13s1`)**: O(N) sliding-window tonal center tracking + neighbor cleanup (`spell_midi_notes`).
+  - **Complete Pitch-Class Set Theory & 12-Tone Serialism**: All **224 Forte set classes** (4,096 12-bit masks), prime/normal form, interval-class vector, Z-mates, K/Kh complexes, and 12×12 `ToneRow` matrices with hexachordal combinatoriality and all-interval detection.
+  - **Harmony, Dual Dialects & Key Finding**: Recursive-descent chord parser/detector, Roman numeral analysis with explicit `Dialect::Classical` vs `Dialect::Jazz` semantics (`N6`, `It+6`/`Fr+6`/`Ger+6`, cadential `6/4`, secondary dominants), multi-profile key finding (Krumhansl-Kessler, Temperley-Kostka-Payne, Bellman-Budge), and Viterbi local modulation tracking.
+  - **Voice Leading, Counterpoint & Figured Bass**: Viterbi DP voice leading (`Close`, `Drop2`, `Drop3`, `Rootless`, `Shell`, `Quartal`, `SATB`), Neo-Riemannian Tonnetz (`P`/`L`/`R` shortest paths), Fux species counterpoint (**1st, 2nd, and 4th species** suspensions), Baroque **figured bass** SATB realization, and ergonomic guitar/bass/ukulele fretboard solver.
+  - **Historical & Microtonal Tuning**: 12-TET, arbitrary EDO (`19-EDO`, `31-EDO`), Pythagorean, 5-Limit Just Intonation, quarter-comma meantone, Baroque well-temperaments (**Werckmeister III, Vallotti, Kirnberger III**), and **Scala `.scl` + `.kbm`** keyboard mappings.
+- **Hierarchical Score DOM & Multi-Format Notation I/O (`amadeus-score`, `amadeus-io`)**
+  - Lossless `Score -> Part -> Measure -> Voice -> ScoreItem` tree with exact barline tie splitting (`Start`/`Continue`/`Stop`), dynamics, articulations, and chord grouping.
+  - Pure-Rust codecs for **Standard MIDI** (including **MPE microtonal MIDI** and `PS13s1`-spelled decoding), **MusicXML**, **Humdrum `**kern`**, **RomanText (`.rntxt`)**, **LilyPond (`.ly`)**, and **WAV (`.wav`)**.
+- **Zero-Asset Audio, Real-Time WebAudio & DAW Plugin (`amadeus-audio`, `amadeus-worklet`, `amadeus-plug`)**
+  - **7 zero-asset studio patches** (Rhodes EP, Warm Grand Piano, Upright Bass, Tenor Sax, Muted Trumpet, Jazz Guitar, Vibraphone), 4 acoustic drum grooves (`Swing`, `Bossa`, `BoomBap`, `BalladBrushes`), stereo room reverb, plus optional SoundFont2 (`.sf2`) rendering via `rustysynth`.
+  - **Zero-allocation C-ABI Rust→WASM `AudioWorklet`** (`amadeus-worklet`) for real-time 16-voice polyphonic microtonal playback in any browser without COOP/COEP headers.
+  - **Native CLAP & VST3 MIDI-FX Plugin** (`amadeus-plug`) via `nih-plug` with Voice-Led Triads, Rootless Jazz, Neo-Riemannian `P`/`L`/`R`, and Microtonal MPE output.
+
+---
 
 ## Architecture
 
-- **`crates/amadeus-core`**: Pure Rust algebraic music theory — $SL_2(\mathbb{Z})$ `(fifths, octaves)` spelled pitch lattice, interval group algebra, 12-bit `PCSet`, scales & modes, recursive-descent chord parser & detector, functional harmony & Roman numerals, voicing spreads & voice-leading geometry, exact rational time, and pluggable tuning systems. Zero OS or FFI dependencies; compiles identically to native and `wasm32-unknown-unknown`.
-- **`crates/amadeus-io`**: Pure-Rust Standard MIDI File (`.mid`), MusicXML (`.musicxml`), LilyPond (`.ly`), and WAV (`.wav`) serialization.
-- **`crates/amadeus-audio`**: Built-in zero-asset electric-piano/piano audition synth + optional SoundFont2 (`rustysynth`) backend, jazz swing microtiming, voice-part soloing, and native speaker playback (`cpal`/`rodio`).
-- **`crates/amadeus-cli`**: Instant terminal audition and analysis tool.
-- **`crates/amadeus-py`**: Python bindings (`PyO3` + `abi3-py311`) built with `maturin`.
-- **`crates/amadeus-wasm` & `packages/amadeus-ts`**: WebAssembly bindings (`wasm-bindgen` + `tsify`) and ergonomic TypeScript SDK with Web Audio playback.
+```mermaid
+flowchart LR
+    Core["amadeus-core\n(Pure Rust, #![forbid(unsafe_code)])"]
+    Score["amadeus-score\n(ScoreTree DOM)"]
+    IO["amadeus-io\n(MIDI/MPE, MusicXML, **kern, .rntxt, LilyPond, WAV)"]
+    Audio["amadeus-audio\n(7-patch Synth, Drums, Reverb, SF2)"]
+    CLI["amadeus-cli\n(Terminal Tool)"]
+    Wasm["amadeus-wasm\n+ packages/amadeus-ts"]
+    Py["amadeus-py\n(PyO3 + .pyi stubs)"]
+    Worklet["amadeus-worklet\n(Real-Time WASM Synth)"]
+    Plug["amadeus-plug\n(CLAP + VST3 MIDI-FX)"]
+
+    Core --> Score
+    Core --> IO
+    Score --> IO
+    Core --> Audio
+    IO --> Audio
+    Audio --> CLI
+    Audio --> Wasm
+    Audio --> Py
+    Core --> Plug
+    Worklet -. "AudioWorklet Processor" .-> Wasm
+```
+
+## Workspace Map
+
+| Crate / Package | Purpose | Safety / Target |
+| :--- | :--- | :--- |
+| [`crates/amadeus-core`](crates/amadeus-core) | Pure algebraic music theory (pitches, intervals, chords, scales, keys, harmony, counterpoint, figured bass, PCSet/Forte, PS13s1, tunings, fretboard) | `#![forbid(unsafe_code)]`, native + `wasm32` |
+| [`crates/amadeus-score`](crates/amadeus-score) | Hierarchical `ScoreTree` DOM (`Score -> Part -> Measure -> Voice -> ScoreItem`) with exact tie chains | `#![forbid(unsafe_code)]`, native + `wasm32` |
+| [`crates/amadeus-io`](crates/amadeus-io) | Standard & MPE MIDI, MusicXML, Humdrum `**kern`, RomanText (`.rntxt`), LilyPond, and WAV codecs | `#![forbid(unsafe_code)]`, native + `wasm32` |
+| [`crates/amadeus-audio`](crates/amadeus-audio) | Zero-asset 7-patch studio synthesizer, multi-groove drums, room reverb, optional SF2 (`rustysynth`), native `cpal`/`rodio` playback | Native + `wasm32` (`--no-default-features`) |
+| [`crates/amadeus-cli`](crates/amadeus-cli) | Terminal CLI for instant playback, voice leading, Tonnetz paths, figured bass, PC sets, PS13s1 spelling, and score analysis | Native binary |
+| [`crates/amadeus-wasm`](crates/amadeus-wasm) | `wasm-bindgen` bindings exposing core theory, score DOM, notation I/O, and audio PCM rendering to browsers & JS runtimes | `wasm32-unknown-unknown` |
+| [`crates/amadeus-worklet`](crates/amadeus-worklet) | Ultra-lightweight (~28 KB) zero-allocation C-ABI Rust→WASM real-time 16-voice polyphonic microtonal `AudioWorklet` synth | `wasm32-unknown-unknown` + native tests |
+| [`crates/amadeus-plug`](crates/amadeus-plug) | Native **CLAP & VST3** MIDI-FX plugin (`nih-plug`) with channel-isolated refcounted harmonization, Tonnetz `P`/`L`/`R`, and MPE | Native DAW plugin (`cdylib`) |
+| [`crates/amadeus-py`](crates/amadeus-py) & [`python/amadeus`](python/amadeus) | Python bindings (`PyO3` + `abi3-py311`) with complete `.pyi` type stubs built via `maturin` | Python 3.11+ |
+| [`packages/amadeus-ts`](packages/amadeus-ts) | TypeScript SDK, Web Audio player, `AudioWorklet` processor, and interactive browser studios (`demo/index.html`, `demo/lab.html`) | Browser / Node / TypeScript |
+
+---
+
+## Quickstart
+
+### Rust
+
+```rust
+use amadeus_core::{
+    analyze_chord_in_key, voice_lead_progression, Chord, Key, VoiceLeadConfig, VoicingStyle,
+};
+
+let key: Key = "C major".parse()?;
+let chords: Vec<Chord> = ["Dm7", "G7", "Cmaj7"]
+    .iter()
+    .map(|s| s.parse().unwrap())
+    .collect();
+
+let analysis = analyze_chord_in_key(&chords[1], &key);
+assert_eq!(analysis.roman, "V7");
+
+let voiced = voice_lead_progression(
+    &chords,
+    &VoiceLeadConfig {
+        style: VoicingStyle::Rootless,
+        ..VoiceLeadConfig::default()
+    },
+)?;
+println!("Voice-led ii–V–I (L1={}): {:?}", voiced.total_l1_semitones, voiced.voicings);
+```
+
+### CLI
+
+```bash
+# Play and voice-lead a ii-V-I with Bill Evans rootless voicings (exporting MusicXML)
+cargo run -p amadeus-cli -- voice-lead --style rootless Dm7 G7 Cmaj7 --play --musicxml iivi.musicxml
+
+# Shortest Neo-Riemannian Tonnetz path (Coltrane / Hexatonic pole)
+cargo run -p amadeus-cli -- tonnetz C Ab
+
+# Realize a Baroque figured bass line into 4-part SATB with zero parallels
+cargo run -p amadeus-cli -- figured-bass --key "C major" "C3: F3:6 G3:64 G3:53 C3:" --play
+
+# Inspect pitch-class set (all 224 Forte classes) or 12-tone serial matrix
+cargo run -p amadeus-cli -- pc-set 0 1 4 8
+cargo run -p amadeus-cli -- tone-row 10 5 0 11 9 6 1 3 7 8 2 4
+
+# Analyze any MIDI, MusicXML, Humdrum **kern, or RomanText file
+cargo run -p amadeus-cli -- analyze-file path/to/chorale.krn
+```
+
+### Python (`PyO3` / `maturin`)
+
+```bash
+maturin develop --manifest-path crates/amadeus-py/Cargo.toml --release
+```
+
+```python
+import amadeus
+
+print(amadeus.voice_lead(["Dm7", "G7", "Cmaj7"], style="rootless"))
+print(amadeus.neo_riemannian_path("C", "Ab"))
+print(amadeus.spell_midi_notes([61, 64, 68, 72]))   # ['C#4', 'E4', 'G#4', 'B#4']
+print(amadeus.analyze_pcset([0, 4, 7]))              # Forte '3-11'
+```
+
+### TypeScript / WebAssembly & Interactive Demos
+
+```bash
+# Build main theory/audio WASM bundle
+wasm-pack build crates/amadeus-wasm --target web --out-dir ../../packages/amadeus-ts/pkg
+
+# Build real-time AudioWorklet WASM synthesizer
+cargo build --manifest-path crates/amadeus-worklet/Cargo.toml --target wasm32-unknown-unknown --release
+cp crates/amadeus-worklet/target/wasm32-unknown-unknown/release/amadeus_worklet.wasm packages/amadeus-ts/pkg/amadeus_worklet.wasm
+```
+
+Serve the repository over HTTP (e.g. `python3 -m http.server 8089`) and open:
+- **[`packages/amadeus-ts/demo/index.html`](packages/amadeus-ts/demo/index.html)** — Interactive Chord, Voice-Leading, Fretboard & Score Explorer
+- **[`packages/amadeus-ts/demo/lab.html`](packages/amadeus-ts/demo/lab.html)** — Tonnetz Composer, Species Counterpoint Engraver (1st/2nd/4th species), Microtonal Tuning Bench with live Rust/WASM `AudioWorklet`, and Forte Set-Class Explorer
+
+### DAW Plugin (CLAP & VST3)
+
+```bash
+cargo build --manifest-path crates/amadeus-plug/Cargo.toml --release
+cargo test  --manifest-path crates/amadeus-plug/Cargo.toml
+```
+
+---
+
+## Development & Verification
+
+```bash
+# Run all workspace tests + AudioWorklet + DAW plugin tests
+cargo test --workspace
+cargo test --manifest-path crates/amadeus-worklet/Cargo.toml
+cargo test --manifest-path crates/amadeus-plug/Cargo.toml
+
+# Zero-warning lint & rustdoc checks across all targets
+RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets
+RUSTFLAGS="-D warnings" cargo clippy --manifest-path crates/amadeus-worklet/Cargo.toml --all-targets
+RUSTFLAGS="-D warnings" cargo clippy --manifest-path crates/amadeus-plug/Cargo.toml --all-targets
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+```
 
 ## License
 

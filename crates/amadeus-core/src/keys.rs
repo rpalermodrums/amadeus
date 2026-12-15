@@ -451,9 +451,9 @@ pub fn track_local_keys(
     let mut chosen = vec![0usize; num_windows];
     let mut best_last = 0usize;
     let mut best_score = f64::NEG_INFINITY;
-    for s in 0..24 {
-        if dp[num_windows - 1][s] > best_score {
-            best_score = dp[num_windows - 1][s];
+    for (s, &score) in dp[num_windows - 1].iter().enumerate() {
+        if score > best_score {
+            best_score = score;
             best_last = s;
         }
     }

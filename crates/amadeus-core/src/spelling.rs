@@ -38,13 +38,18 @@ impl Default for Ps13Config {
 /// Unique line-of-fifths coordinate `f` in `[center - 4, center + 7]` whose 12-TET chroma equals `chroma`.
 #[inline]
 fn fifths_for_chroma_near(chroma: u8, center: i16) -> i16 {
-    let target = (chroma % 12) as i16;
-    // Since 7 * 7 = 49 ≡ 1 (mod 12), f ≡ 7 * chroma (mod 12).
-    let base = (7 * target).rem_euclid(12);
-    // Shift by multiples of 12 into [center - 4, center + 7] (length 12, unique residue).
+    const BASE_FIFTHS: [i16; 12] = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5];
+    let base = BASE_FIFTHS[(chroma % 12) as usize];
     let lo = center - 4;
-    let offset = (base - lo).rem_euclid(12);
-    lo + offset
+    let mut diff = base - lo;
+    // Fast branchless-friendly fold into [0, 11] (center in [-18, +18] so at most 2 shifts)
+    while diff < 0 {
+        diff += 12;
+    }
+    while diff >= 12 {
+        diff -= 12;
+    }
+    lo + diff
 }
 
 /// Place a `SpelledPitchClass` in the exact octave whose sounding MIDI note equals `midi`.
@@ -64,22 +69,39 @@ fn spc_at_midi(spc: SpelledPitchClass, midi: u8) -> Pitch {
     p
 }
 
+/// Precomputed diatonic heptad pitch classes + (tonic, dominant, rel_minor) for k in -7..=7.
+const TONAL_CENTERS: [(i16, [usize; 7], usize, usize, usize); 15] = [
+    (-7, [4, 11, 6, 1, 8, 3, 10], 11, 6, 8),  // Cb
+    (-6, [11, 6, 1, 8, 3, 10, 5], 6, 1, 3),   // Gb
+    (-5, [6, 1, 8, 3, 10, 5, 0], 1, 8, 10),   // Db
+    (-4, [1, 8, 3, 10, 5, 0, 7], 8, 3, 5),    // Ab
+    (-3, [8, 3, 10, 5, 0, 7, 2], 3, 10, 0),   // Eb
+    (-2, [3, 10, 5, 0, 7, 2, 9], 10, 5, 7),   // Bb
+    (-1, [10, 5, 0, 7, 2, 9, 4], 5, 0, 2),    // F
+    (0, [5, 0, 7, 2, 9, 4, 11], 0, 7, 9),     // C
+    (1, [0, 7, 2, 9, 4, 11, 6], 7, 2, 4),     // G
+    (2, [7, 2, 9, 4, 11, 6, 1], 2, 9, 11),    // D
+    (3, [2, 9, 4, 11, 6, 1, 8], 9, 4, 6),     // A
+    (4, [9, 4, 11, 6, 1, 8, 3], 4, 11, 1),    // E
+    (5, [4, 11, 6, 1, 8, 3, 10], 11, 6, 8),   // B
+    (6, [11, 6, 1, 8, 3, 10, 5], 6, 1, 3),    // F#
+    (7, [6, 1, 8, 3, 10, 5, 0], 1, 8, 10),    // C#
+];
+
 /// Estimate the optimal major key-signature center `k in -7..=7` for a pitch-class histogram.
+#[inline]
 fn best_tonal_center(weights: &[f64; 12]) -> i16 {
     let mut best_k = 0i16;
     let mut best_score = f64::NEG_INFINITY;
-    for k in -7..=7_i16 {
-        // Diatonic heptad on line of fifths: [k-1 ..= k+5] (e.g. C major = F,C,G,D,A,E,B)
-        let mut score = 0.0;
-        for f in (k - 1)..=(k + 5) {
-            let pc = (7 * f).rem_euclid(12) as usize;
-            score += weights[pc];
-        }
-        // Subtle weight for tonic (k), dominant (k+1), and relative minor tonic (k+3)
-        score += 0.12 * weights[(7 * k).rem_euclid(12) as usize];
-        score += 0.08 * weights[(7 * (k + 1)).rem_euclid(12) as usize];
-        score += 0.10 * weights[(7 * (k + 3)).rem_euclid(12) as usize];
-        // Tiny simplicity prior favoring fewer accidentals on exact enharmonic ties (e.g. F# vs Gb)
+    for &(k, pcs, tonic, dom, rel_min) in &TONAL_CENTERS {
+        let mut score = weights[pcs[0]]
+            + weights[pcs[1]]
+            + weights[pcs[2]]
+            + weights[pcs[3]]
+            + weights[pcs[4]]
+            + weights[pcs[5]]
+            + weights[pcs[6]];
+        score += 0.12 * weights[tonic] + 0.08 * weights[dom] + 0.10 * weights[rel_min];
         score -= 0.0025 * (k.abs() as f64);
 
         if score > best_score {
@@ -107,19 +129,49 @@ pub fn spell_midi_notes(notes: &[(u8, f64)], cfg: &Ps13Config) -> Result<Vec<Pit
     let n = notes.len();
     let mut out = Vec::with_capacity(n);
 
-    // Stage 1: Sliding-window tonal center + PS13 tonic-weighted line-of-fifths voting
-    for i in 0..n {
-        let lo = i.saturating_sub(cfg.k_pre);
-        let hi = (i + cfg.k_post).min(n - 1);
+    // Precompute sanitized note weights once so sliding-window updates are exact O(1)
+    let note_weight = |dur: f64| -> f64 {
+        if !cfg.duration_weighted {
+            1.0
+        } else if dur.is_finite() {
+            dur.clamp(0.05, 1024.0)
+        } else {
+            1.0
+        }
+    };
 
-        let mut weights = [0.0_f64; 12];
-        for &(m, dur) in &notes[lo..=hi] {
-            let w = if cfg.duration_weighted {
-                dur.max(0.05)
-            } else {
-                1.0
-            };
-            weights[(m % 12) as usize] += w;
+    // Stage 1: O(N) sliding-window tonal center + PS13 tonic-weighted line-of-fifths voting
+    let mut weights = [0.0_f64; 12];
+    let mut win_lo: usize = 0;
+    let mut win_hi: usize = cfg.k_post.min(n - 1);
+    for &(m, dur) in &notes[win_lo..=win_hi] {
+        weights[(m % 12) as usize] += note_weight(dur);
+    }
+
+    for i in 0..n {
+        let target_lo = i.saturating_sub(cfg.k_pre);
+        let target_hi = (i + cfg.k_post).min(n - 1);
+
+        // Periodically recompute exact window every 1024 notes to prevent f64 subtraction drift
+        if i > 0 && (i & 1023) == 0 {
+            weights = [0.0_f64; 12];
+            for &(m, dur) in &notes[target_lo..=target_hi] {
+                weights[(m % 12) as usize] += note_weight(dur);
+            }
+            win_lo = target_lo;
+            win_hi = target_hi;
+        } else {
+            while win_lo < target_lo {
+                let (m, dur) = notes[win_lo];
+                let pc = (m % 12) as usize;
+                weights[pc] = (weights[pc] - note_weight(dur)).max(0.0);
+                win_lo += 1;
+            }
+            while win_hi < target_hi {
+                win_hi += 1;
+                let (m, dur) = notes[win_hi];
+                weights[(m % 12) as usize] += note_weight(dur);
+            }
         }
 
         let center_k = best_tonal_center(&weights);
@@ -128,14 +180,12 @@ pub fn spell_midi_notes(notes: &[(u8, f64)], cfg: &Ps13Config) -> Result<Vec<Pit
 
         // Each candidate tonic chroma t in 0..12 is placed in [center_k - 4 ..= center_k + 7],
         // then casts vote weights[t] for the spelling of c closest to that tonic's line-of-fifths window.
-        // Votes are accumulated over fifths coordinates f in -14..=14 (index = f + 14).
         let mut fifths_votes = [0.0_f64; 29];
-        for t in 0..12u8 {
-            let wt = weights[t as usize];
+        for (t, &wt) in weights.iter().enumerate() {
             if wt <= 0.0 {
                 continue;
             }
-            let f_t = fifths_for_chroma_near(t, center_k);
+            let f_t = fifths_for_chroma_near(t as u8, center_k);
             let f_vote = fifths_for_chroma_near(c, f_t);
             let idx = (f_vote + 14) as isize;
             if (0..29).contains(&idx) {

@@ -62,50 +62,47 @@ impl Fretboard {
             return Vec::new();
         }
 
-        let mut results = Vec::new();
-        let mut cur: Vec<Option<u8>> = vec![None; n_str];
-
-        fn dfs(
-            fb: &Fretboard,
-            pitches: &[Pitch],
-            p_idx: usize,
-            str_start: usize,
+        struct DfsCtx<'a> {
+            fb: &'a Fretboard,
+            pitches: &'a [Pitch],
             max_span: u8,
             allow_open: bool,
-            cur: &mut [Option<u8>],
-            out: &mut Vec<FretboardVoicing>,
+            cur: Vec<Option<u8>>,
+            out: Vec<FretboardVoicing>,
+        }
+
+        fn dfs(
+            ctx: &mut DfsCtx<'_>,
+            p_idx: usize,
+            str_start: usize,
+            min_f: u8,
+            max_f: u8,
+            first_str: Option<usize>,
+            last_str: usize,
         ) {
-            if p_idx == pitches.len() {
-                let fretted: Vec<u8> = cur.iter().filter_map(|&f| f).filter(|&f| f > 0).collect();
-                let (min_f, max_f, span) = if fretted.is_empty() {
+            if p_idx == ctx.pitches.len() {
+                let (lo, hi, span) = if min_f == u8::MAX {
                     (0, 0, 0)
                 } else {
-                    let lo = *fretted.iter().min().unwrap();
-                    let hi = *fretted.iter().max().unwrap();
-                    (lo, hi, hi - lo)
+                    (min_f, max_f, max_f - min_f)
                 };
-                if span <= max_span {
-                    // Count muted internal gaps between lowest and highest played string
-                    let used: Vec<usize> = cur
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, f)| f.map(|_| i))
-                        .collect();
-                    let internal_gaps = if used.len() >= 2 {
-                        (used[used.len() - 1] - used[0] + 1) - used.len()
-                    } else {
-                        0
+                if span <= ctx.max_span {
+                    let used_count = ctx.pitches.len();
+                    let internal_gaps = match first_str {
+                        Some(first) if used_count >= 2 => (last_str - first + 1) - used_count,
+                        _ => 0,
                     };
                     // Score favors compact span, adjacent string sets (Drop-2), and mid-neck (frets 2..10)
-                    let center = (min_f as i32 + max_f as i32) / 2;
+                    let center = (lo as i32 + hi as i32) / 2;
                     let neck_pen = (center - 6).abs();
-                    let score = 100 - (span as i32) * 12 - (internal_gaps as i32) * 14 - neck_pen * 2;
-                    let box_str = format_chord_box(cur);
-                    out.push(FretboardVoicing {
-                        frets: cur.to_vec(),
+                    let score =
+                        100 - (span as i32) * 12 - (internal_gaps as i32) * 14 - neck_pen * 2;
+                    let box_str = format_chord_box(&ctx.cur);
+                    ctx.out.push(FretboardVoicing {
+                        frets: ctx.cur.clone(),
                         span,
-                        min_fret: min_f,
-                        max_fret: max_f,
+                        min_fret: lo,
+                        max_fret: hi,
                         internal_string_gaps: internal_gaps,
                         playability_score: score,
                         chord_box: box_str,
@@ -114,28 +111,55 @@ impl Fretboard {
                 return;
             }
 
-            let target_semi = pitches[p_idx].semitones();
-            let remaining_pitches = pitches.len() - p_idx;
-            let n_str = fb.open_strings.len();
+            let target_semi = ctx.pitches[p_idx].semitones();
+            let remaining_pitches = ctx.pitches.len() - p_idx;
+            let n_str = ctx.fb.open_strings.len();
             if str_start + remaining_pitches > n_str {
                 return;
             }
 
             for s in str_start..=(n_str - remaining_pitches) {
-                let diff = target_semi - fb.open_strings[s].semitones();
-                if diff >= 0 && diff <= fb.num_frets as i16 {
+                let diff = target_semi - ctx.fb.open_strings[s].semitones();
+                if diff >= 0 && diff <= ctx.fb.num_frets as i16 {
                     let fret = diff as u8;
-                    if fret == 0 && !allow_open {
+                    if fret == 0 && !ctx.allow_open {
                         continue;
                     }
-                    cur[s] = Some(fret);
-                    dfs(fb, pitches, p_idx + 1, s + 1, max_span, allow_open, cur, out);
-                    cur[s] = None;
+                    let (next_min, next_max) = if fret > 0 {
+                        let lo = min_f.min(fret);
+                        let hi = max_f.max(fret);
+                        if hi - lo > ctx.max_span {
+                            continue;
+                        }
+                        (lo, hi)
+                    } else {
+                        (min_f, max_f)
+                    };
+                    ctx.cur[s] = Some(fret);
+                    dfs(
+                        ctx,
+                        p_idx + 1,
+                        s + 1,
+                        next_min,
+                        next_max,
+                        first_str.or(Some(s)),
+                        s,
+                    );
+                    ctx.cur[s] = None;
                 }
             }
         }
 
-        dfs(self, pitches, 0, 0, max_span, allow_open, &mut cur, &mut results);
+        let mut ctx = DfsCtx {
+            fb: self,
+            pitches,
+            max_span,
+            allow_open,
+            cur: vec![None; n_str],
+            out: Vec::new(),
+        };
+        dfs(&mut ctx, 0, 0, u8::MAX, 0, None, 0);
+        let mut results = ctx.out;
         results.sort_by(|a, b| {
             b.playability_score
                 .cmp(&a.playability_score)

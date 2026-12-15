@@ -34,14 +34,37 @@ impl Rational {
     }
 
     const fn normalized(num: i64, den: i64) -> Self {
-        if num == 0 {
+        Self::normalized_i128(num as i128, den as i128)
+    }
+
+    const fn normalized_i128(num: i128, den: i128) -> Self {
+        if num == 0 || den == 0 {
             return Self { num: 0, den: 1 };
         }
         let (n, d) = if den < 0 { (-num, -den) } else { (num, den) };
-        let g = gcd(n.unsigned_abs(), d.unsigned_abs()) as i64;
+        let g = gcd_u128(n.unsigned_abs(), d.unsigned_abs()) as i128;
+        let rn = n / g;
+        let rd = d / g;
+        // Clamp cleanly if reduced fraction still exceeds i64 bounds
+        if rn > i64::MAX as i128
+            || rn < i64::MIN as i128
+            || rd > i64::MAX as i128
+            || rd <= 0
+        {
+            // Approximate safely into i64 while preserving sign and finite magnitude
+            let shift = 64u32;
+            let sn = (rn >> shift) as i64;
+            let raw_sd = (rd >> shift) as i64;
+            let sd = if raw_sd < 1 { 1 } else { raw_sd };
+            let sg = gcd_u128(sn.unsigned_abs() as u128, sd.unsigned_abs() as u128) as i64;
+            return Self {
+                num: sn / sg,
+                den: sd / sg,
+            };
+        }
         Self {
-            num: n / g,
-            den: d / g,
+            num: rn as i64,
+            den: rd as i64,
         }
     }
 
@@ -61,13 +84,13 @@ impl Rational {
     }
 }
 
-const fn gcd(mut a: u64, mut b: u64) -> u64 {
+const fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
     while b != 0 {
         let t = a % b;
         a = b;
         b = t;
     }
-    a
+    if a == 0 { 1 } else { a }
 }
 
 impl From<i64> for Rational {
@@ -91,21 +114,27 @@ impl PartialOrd for Rational {
 impl Add for Rational {
     type Output = Self;
     fn add(self, rhs: Self) -> Self {
-        Self::normalized(self.num * rhs.den + rhs.num * self.den, self.den * rhs.den)
+        let num = (self.num as i128) * (rhs.den as i128) + (rhs.num as i128) * (self.den as i128);
+        let den = (self.den as i128) * (rhs.den as i128);
+        Self::normalized_i128(num, den)
     }
 }
 
 impl Sub for Rational {
     type Output = Self;
     fn sub(self, rhs: Self) -> Self {
-        Self::normalized(self.num * rhs.den - rhs.num * self.den, self.den * rhs.den)
+        let num = (self.num as i128) * (rhs.den as i128) - (rhs.num as i128) * (self.den as i128);
+        let den = (self.den as i128) * (rhs.den as i128);
+        Self::normalized_i128(num, den)
     }
 }
 
 impl Mul for Rational {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
-        Self::normalized(self.num * rhs.num, self.den * rhs.den)
+        let num = (self.num as i128) * (rhs.num as i128);
+        let den = (self.den as i128) * (rhs.den as i128);
+        Self::normalized_i128(num, den)
     }
 }
 
@@ -113,7 +142,9 @@ impl Div for Rational {
     type Output = Self;
     fn div(self, rhs: Self) -> Self {
         assert!(rhs.num != 0, "division by zero Rational");
-        Self::normalized(self.num * rhs.den, self.den * rhs.num)
+        let num = (self.num as i128) * (rhs.den as i128);
+        let den = (self.den as i128) * (rhs.num as i128);
+        Self::normalized_i128(num, den)
     }
 }
 
@@ -169,6 +200,9 @@ impl Meter {
 
     /// Length of one measure in quarter-note beats.
     pub fn bar_quarter_notes(self) -> Rational {
+        if self.numerator == 0 || self.denominator == 0 {
+            return Rational::from_int(4);
+        }
         Rational::normalized(self.numerator as i64 * 4, self.denominator as i64)
     }
 }

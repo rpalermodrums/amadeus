@@ -153,9 +153,7 @@ fn find_next_block<'a>(s: &'a str, tag: &str) -> Option<(&'a str, &'a str)> {
     while let Some(rel) = s[search_offset..].find(&open_prefix) {
         let start = search_offset + rel;
         let after = &s[start + open_prefix.len()..];
-        let Some(ch) = after.chars().next() else {
-            return None;
-        };
+        let ch = after.chars().next()?;
         if ch == '>' || ch.is_whitespace() || ch == '/' {
             let gt = after.find('>')?;
             if after[..gt].ends_with('/') {
@@ -374,9 +372,7 @@ fn find_next_block_with_attrs<'a>(s: &'a str, tag: &str) -> Option<(&'a str, &'a
     while let Some(rel) = s[search_offset..].find(&open_prefix) {
         let start = search_offset + rel;
         let after = &s[start + open_prefix.len()..];
-        let Some(ch) = after.chars().next() else {
-            return None;
-        };
+        let ch = after.chars().next()?;
         if ch == '>' || ch.is_whitespace() || ch == '/' {
             let gt = after.find('>')?;
             if after[..gt].ends_with('/') {

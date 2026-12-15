@@ -267,7 +267,12 @@ impl Score {
         key_fifths: i16,
         bpm: f64,
     ) -> Self {
-        let bar_qn = meter.bar_quarter_notes();
+        let raw_bar_qn = meter.bar_quarter_notes();
+        let bar_qn = if raw_bar_qn <= Rational::ZERO {
+            Rational::from_int(4)
+        } else {
+            raw_bar_qn
+        };
         let total_qn = tl.total_duration().max(bar_qn);
         let num_bars = ((total_qn / bar_qn).to_f64().ceil() as usize).max(1);
 
@@ -328,8 +333,8 @@ impl Score {
                 vec![BTreeMap::new(); num_bars];
 
             for (vid, evs) in &voices_map {
-                for bar in 0..num_bars {
-                    per_bar_voice[bar].entry(vid.clone()).or_default();
+                for bar_map in &mut per_bar_voice {
+                    bar_map.entry(vid.clone()).or_default();
                 }
                 for ev in evs {
                     let ev_start = ev.onset;
@@ -342,8 +347,14 @@ impl Score {
                         .to_f64()
                         .floor() as isize)
                         .max(first_bar as isize) as usize;
+                    let last_clamped = last_bar.min(num_bars.saturating_sub(1));
 
-                    for bar in first_bar..=last_bar.min(num_bars - 1) {
+                    for (bar, bar_map) in per_bar_voice
+                        .iter_mut()
+                        .enumerate()
+                        .take(last_clamped + 1)
+                        .skip(first_bar)
+                    {
                         let b_start = Rational::from_int(bar as i64) * bar_qn;
                         let b_end = b_start + bar_qn;
                         let seg_start = ev_start.max(b_start);
@@ -359,7 +370,7 @@ impl Score {
                             (true, false) => Some(TieKind::Stop),
                             (false, false) => ev.value.tie,
                         };
-                        per_bar_voice[bar].entry(vid.clone()).or_default().push(SlicedNote {
+                        bar_map.entry(vid.clone()).or_default().push(SlicedNote {
                             onset: seg_start,
                             duration: seg_end - seg_start,
                             pitch: ev.value.pitch,
@@ -377,12 +388,12 @@ impl Score {
             }
 
             let mut measures = Vec::with_capacity(num_bars);
-            for bar in 0..num_bars {
+            for (bar, voice_map) in per_bar_voice.into_iter().enumerate() {
                 let b_start = Rational::from_int(bar as i64) * bar_qn;
                 let b_end = b_start + bar_qn;
                 let mut voices = Vec::new();
 
-                for (vid, mut slices) in std::mem::take(&mut per_bar_voice[bar]) {
+                for (vid, mut slices) in voice_map {
                     slices.sort_by_key(|s| (s.onset, s.pitch));
                     let mut items = Vec::new();
                     let mut cursor = b_start;

@@ -350,12 +350,12 @@ pub fn realize_figured_bass(
                     }
                     for &a in &as_ {
                         let at = a.semitones() - t.semitones();
-                        if at < 0 || at > 12 {
+                        if !(0..=12).contains(&at) {
                             continue;
                         }
                         for &s in &ss {
                             let sa = s.semitones() - a.semitones();
-                            if sa < 0 || sa > 12 {
+                            if !(0..=12).contains(&sa) {
                                 continue;
                             }
                             let key_tuple = (t.semitones(), a.semitones(), s.semitones());

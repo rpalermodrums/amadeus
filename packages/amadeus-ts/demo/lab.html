@@ -135,8 +135,10 @@
     <nav>
       <a href="./index.html">amadeus Studio</a>
       <a href="./lab.html" class="active">🔬 Tonnetz · Counterpoint · Microtonal Lab</a>
-      <a href="../../../barry/packages/barry-ts/demo/dual-lens.html">⚖️ Dual Lens (amadeus vs barry)</a>
-      <a href="../../../barry/packages/barry-ts/demo/radio.html">📻 barry Radio</a>
+      <a href="../../../../barry/packages/barry-ts/demo/dual-lens.html">⚖️ Dual Lens</a>
+      <a href="../../../../barry/packages/barry-ts/demo/radio.html">📻 barry Radio</a>
+      <a href="../../../../barry/packages/barry-ts/demo/vision.html">🔭 Vision</a>
+      <a href="../../../../barry/packages/barry-ts/demo/questions.html">🧭 ADRs</a>
     </nav>
   </header>
 
@@ -336,10 +338,11 @@
     let audioCtx = null;
     let activeSrc = null;
     function playPcm(pcm, sampleRate = 44100) {
+      const frames = Math.floor(pcm.length / 2);
+      if (frames === 0) return;
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate });
       if (audioCtx.state === "suspended") audioCtx.resume();
       if (activeSrc) { try { activeSrc.stop(); } catch {} }
-      const frames = Math.floor(pcm.length / 2);
       const buf = audioCtx.createBuffer(2, frames, sampleRate);
       const l = buf.getChannelData(0), r = buf.getChannelData(1);
       for (let i = 0; i < frames; i++) { l[i] = pcm[i * 2]; r[i] = pcm[i * 2 + 1]; }
@@ -349,6 +352,16 @@
       activeSrc = src;
       src.start();
     }
+
+    window.addEventListener("pagehide", () => {
+      for (const id of activeTimers) clearTimeout(id);
+      activeTimers = [];
+      if (activeSrc) { try { activeSrc.stop(); } catch {} activeSrc = null; }
+      if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+      if (workletCtx) { workletCtx.close().catch(() => {}); workletCtx = null; }
+      workletNode = null;
+      workletReadyPromise = null;
+    });
 
     // -------------------------------------------------------------------------
     // LAB 1: Interactive Tonnetz Composer

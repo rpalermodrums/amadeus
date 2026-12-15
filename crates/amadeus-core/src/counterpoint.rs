@@ -546,7 +546,9 @@ pub fn solve_species_counterpoint(
     let mut pool = diatonic_pool_for_key(key, low_lim, high_lim);
     // Include raised leading tone for authentic minor/Dorian penultimate cadences!
     let leading_spc = key.tonic.transpose(-Interval::MINOR_2);
-    for oct in 2..=6_i16 {
+    let oct_lo = low_lim.div_euclid(12) - 2;
+    let oct_hi = high_lim.div_euclid(12);
+    for oct in oct_lo..=oct_hi {
         let lp = leading_spc.in_octave(oct);
         if lp.semitones() >= low_lim
             && lp.semitones() <= high_lim
@@ -556,6 +558,12 @@ pub fn solve_species_counterpoint(
         }
     }
     pool.sort();
+
+    let scale_pcs = key.scale().pitch_classes();
+    let mut scale_chroma_mask: u16 = 0;
+    for s in &scale_pcs {
+        scale_chroma_mask |= 1u16 << s.chroma();
+    }
 
     let n = cantus.len();
     let mut per_bar: Vec<Vec<Pitch>> = Vec::with_capacity(n);
@@ -570,11 +578,11 @@ pub fn solve_species_counterpoint(
                 CounterpointPosition::Above => p.semitones() - cf.semitones(),
                 CounterpointPosition::Below => cf.semitones() - p.semitones(),
             };
-            if diff < 0 || diff > 19 {
+            if !(0..=19).contains(&diff) {
                 continue; // forbid voice crossing & excessive >12th spacing
             }
             // Only allow raised leading tone on penultimate bar!
-            let in_key = key.scale().pitch_classes().iter().any(|s| s.chroma() == p.chroma());
+            let in_key = (scale_chroma_mask & (1u16 << p.chroma())) != 0;
             if !in_key && !is_penult {
                 continue;
             }
@@ -846,7 +854,9 @@ fn solve_fourth_species(
     };
     let mut pool = diatonic_pool_for_key(key, low_lim, high_lim);
     let leading_spc = key.tonic.transpose(-Interval::MINOR_2);
-    for oct in 2..=6_i16 {
+    let oct_lo = low_lim.div_euclid(12) - 2;
+    let oct_hi = high_lim.div_euclid(12);
+    for oct in oct_lo..=oct_hi {
         let lp = leading_spc.in_octave(oct);
         if lp.semitones() >= low_lim
             && lp.semitones() <= high_lim

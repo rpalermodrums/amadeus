@@ -15,6 +15,9 @@ pub struct StereoBuffer {
 
 impl StereoBuffer {
     pub fn duration_seconds(&self) -> f64 {
+        if self.sample_rate == 0 {
+            return 0.0;
+        }
         (self.samples.len() / 2) as f64 / self.sample_rate as f64
     }
 
@@ -137,17 +140,48 @@ pub fn render_timeline(
     config: &AuditionConfig,
     tuning: &dyn TuningSystem,
 ) -> StereoBuffer {
-    let bpm = config.bpm.clamp(20.0, 400.0);
+    let sample_rate = config.sample_rate.clamp(8_000, 192_000);
+    let bpm = if config.bpm.is_finite() {
+        config.bpm.clamp(20.0, 400.0)
+    } else {
+        120.0
+    };
+    let swing_ratio = if config.swing_ratio.is_finite() {
+        config.swing_ratio.clamp(0.5, 0.75)
+    } else {
+        0.5
+    };
+    let tail_seconds = if config.tail_seconds.is_finite() {
+        config.tail_seconds.clamp(0.0, 10.0)
+    } else {
+        0.65
+    };
     let sec_per_qn = 60.0 / bpm;
-    let raw_beats = timeline.total_duration().to_f64().max(config.min_total_beats.unwrap_or(0.0));
-    let total_qn = apply_swing_qn(raw_beats, config.swing_ratio);
-    let total_sec = (total_qn * sec_per_qn + config.tail_seconds).max(0.25);
-    let total_frames = (total_sec * config.sample_rate as f64).ceil() as usize;
+    let raw_beats = timeline
+        .total_duration()
+        .to_f64()
+        .max(config.min_total_beats.filter(|b| b.is_finite()).unwrap_or(0.0))
+        .max(0.0);
+    let total_qn = apply_swing_qn(raw_beats, swing_ratio);
+    let total_sec = (total_qn * sec_per_qn + tail_seconds).clamp(0.25, 600.0);
+    let total_frames = (total_sec * sample_rate as f64).ceil() as usize;
     let mut samples = vec![0.0_f32; total_frames * 2];
 
-    // Group simultaneous onsets so we can apply gentle chord roll ONLY across comping voices
-    // without ever delaying the Upright Bass or Soloist!
+    let strum_sec = if config.strum_ms.is_finite() {
+        config.strum_ms.clamp(0.0, 250.0) / 1000.0
+    } else {
+        0.0
+    };
+    let boost_db = if config.melody_boost_db.is_finite() {
+        config.melody_boost_db.clamp(-12.0, 12.0)
+    } else {
+        0.0
+    };
+    let melody_mult = 10.0_f32.powf((boost_db as f32) / 20.0);
+
+    // Group simultaneous onsets reusing one scratch buffer (zero per-onset Vec allocations)
     let events = timeline.events();
+    let mut group: Vec<&TimedEvent<NoteEvent>> = Vec::with_capacity(16);
     let mut i = 0;
     while i < events.len() {
         let onset = events[i].onset;
@@ -155,26 +189,25 @@ pub fn render_timeline(
         while j < events.len() && events[j].onset == onset {
             j += 1;
         }
-        let mut group: Vec<&TimedEvent<NoteEvent>> = events[i..j].iter().collect();
+        group.clear();
+        group.extend(events[i..j].iter());
         group.sort_by_key(|e| e.value.pitch);
 
         let group_len = group.len();
         let frontline_simul = group.iter().filter(|e| e.value.voice_index >= 5).count();
-        let strum_sec = (config.strum_ms.max(0.0)) / 1000.0;
-        let melody_mult = 10.0_f32.powf((config.melody_boost_db as f32) / 20.0);
         let mut comp_rank = 0usize;
 
-        for (rank, ev) in group.into_iter().enumerate() {
+        for (rank, &ev) in group.iter().enumerate() {
             if let Some(mask) = &config.voice_mask {
                 if !mask.get(ev.value.voice_index).copied().unwrap_or(true) {
                     continue;
                 }
             }
-            let is_dt16 = ev.duration <= Rational::new(1, 4).unwrap()
+            let is_dt16 = ev.duration <= Rational::SIXTEENTH
                 && ev.onset.den() <= 4
                 && ev.end().den() <= 4;
-            let start_qn = swing_rational(ev.onset, is_dt16, config.swing_ratio);
-            let end_qn = swing_rational(ev.end(), is_dt16, config.swing_ratio);
+            let start_qn = swing_rational(ev.onset, is_dt16, swing_ratio);
+            let end_qn = swing_rational(ev.end(), is_dt16, swing_ratio);
             let role_offset_sec = if config.upright_bass_voice0 {
                 match ev.value.voice_index {
                     0 => 0.0, // Bass locked sample-accurately to drums!
@@ -289,7 +322,7 @@ pub fn render_timeline(
             };
             mix_voice(
                 &mut samples,
-                config.sample_rate,
+                sample_rate,
                 start_sec,
                 dur_sec,
                 freq,
@@ -304,20 +337,20 @@ pub fn render_timeline(
     if config.swing_drums {
         mix_groove_drums(
             &mut samples,
-            config.sample_rate,
+            sample_rate,
             raw_beats,
             bpm,
-            config.swing_ratio,
+            swing_ratio,
             config.drum_groove,
         );
     }
     if config.room_ambience {
-        apply_room_ambience(&mut samples, config.sample_rate);
+        apply_room_ambience(&mut samples, sample_rate);
     }
 
     soft_limit(&mut samples);
     StereoBuffer {
-        sample_rate: config.sample_rate,
+        sample_rate,
         samples,
     }
 }

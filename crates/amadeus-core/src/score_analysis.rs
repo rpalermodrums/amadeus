@@ -350,7 +350,7 @@ pub fn segment_notes_to_chords(notes: &Timeline<Pitch>, window_beats: Rational) 
             let pc = ev.value.chroma();
             pc_weights[pc as usize] += dur * attack_bonus;
             let semi = ev.value.semitones();
-            if lowest_midi.map_or(true, |(m, _)| semi < m) {
+            if lowest_midi.is_none_or(|(m, _)| semi < m) {
                 lowest_midi = Some((semi, pc));
             }
         }

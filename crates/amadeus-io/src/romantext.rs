@@ -58,18 +58,35 @@ fn parse_rntxt_key(tok: &str) -> Option<Key> {
 }
 
 fn parse_beat_rational(s: &str) -> Option<Rational> {
-    if let Some((a, b)) = s.split_once('/') {
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some((a, b)) = trimmed.split_once('/') {
         let num: i64 = a.parse().ok()?;
         let den: i64 = b.parse().ok()?;
         return Rational::new(num, den).ok();
     }
-    if let Some((int_s, frac_s)) = s.split_once('.') {
-        let whole: i64 = int_s.parse().ok()?;
-        let frac: i64 = frac_s.parse().ok()?;
-        let scale = 10_i64.pow(frac_s.len() as u32);
-        return Rational::new(whole * scale + frac, scale).ok();
+    if let Some((int_s, frac_s)) = trimmed.split_once('.') {
+        if frac_s.is_empty() || !frac_s.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let is_neg = int_s.starts_with('-');
+        let abs_int_s = int_s.strip_prefix('-').or_else(|| int_s.strip_prefix('+')).unwrap_or(int_s);
+        let whole_abs: i64 = if abs_int_s.is_empty() {
+            0
+        } else {
+            abs_int_s.parse().ok()?
+        };
+        // Truncate fractional precision beyond 9 digits to avoid i64 overflow
+        let frac_trunc = &frac_s[..frac_s.len().min(9)];
+        let frac: i64 = frac_trunc.parse().ok()?;
+        let scale = 10_i64.checked_pow(frac_trunc.len() as u32)?;
+        let mag = whole_abs.checked_mul(scale)?.checked_add(frac)?;
+        let num = if is_neg { mag.checked_neg()? } else { mag };
+        return Rational::new(num, scale).ok();
     }
-    let whole: i64 = s.parse().ok()?;
+    let whole: i64 = trimmed.parse().ok()?;
     Some(Rational::from_int(whole))
 }
 

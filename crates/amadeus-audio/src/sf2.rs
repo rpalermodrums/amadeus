@@ -7,6 +7,7 @@ use amadeus_core::Timeline;
 use amadeus_io::{apply_swing_qn, NoteEvent};
 use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 
+use crate::synth::soft_limit;
 use crate::{AuditionConfig, AudioError, StereoBuffer};
 
 /// Render a `Timeline<NoteEvent>` through any SoundFont2 (`.sf2`) byte buffer.
@@ -16,20 +17,54 @@ pub fn render_timeline_sf2(
     config: &AuditionConfig,
     program: i32,
 ) -> Result<StereoBuffer, AudioError> {
+    let sample_rate = config.sample_rate.clamp(8_000, 192_000);
     let mut cursor = Cursor::new(sf2_bytes);
     let sf = Arc::new(
         SoundFont::new(&mut cursor).map_err(|e| AudioError::SoundFont(e.to_string()))?,
     );
-    let settings = SynthesizerSettings::new(config.sample_rate as i32);
+    let settings = SynthesizerSettings::new(sample_rate as i32);
     let mut synth =
         Synthesizer::new(&sf, &settings).map_err(|e| AudioError::SoundFont(e.to_string()))?;
-    synth.process_midi_message(0, 0xC0, program.clamp(0, 127), 0);
+    let clamped_program = program.clamp(0, 127);
+    // Apply program change across all non-percussion channels (plus any active channel)
+    let mut active_channels = [false; 16];
+    active_channels[0] = true;
+    for ev in timeline.events() {
+        let ch = (ev.value.channel as usize) & 0x0F;
+        if ch != 9 {
+            active_channels[ch] = true;
+        }
+    }
+    for (ch, &used) in active_channels.iter().enumerate() {
+        if used {
+            synth.process_midi_message(ch as i32, 0xC0, clamped_program, 0);
+        }
+    }
 
-    let bpm = config.bpm.clamp(20.0, 400.0);
+    let bpm = if config.bpm.is_finite() {
+        config.bpm.clamp(20.0, 400.0)
+    } else {
+        120.0
+    };
+    let swing_ratio = if config.swing_ratio.is_finite() {
+        config.swing_ratio.clamp(0.5, 0.75)
+    } else {
+        0.5
+    };
+    let tail_seconds = if config.tail_seconds.is_finite() {
+        config.tail_seconds.clamp(0.0, 10.0)
+    } else {
+        0.65
+    };
     let sec_per_qn = 60.0 / bpm;
-    let total_qn = apply_swing_qn(timeline.total_duration().to_f64(), config.swing_ratio);
-    let total_sec = (total_qn * sec_per_qn + config.tail_seconds).max(0.25);
-    let total_frames = (total_sec * config.sample_rate as f64).ceil() as usize;
+    let raw_beats = timeline
+        .total_duration()
+        .to_f64()
+        .max(config.min_total_beats.filter(|b| b.is_finite()).unwrap_or(0.0))
+        .max(0.0);
+    let total_qn = apply_swing_qn(raw_beats, swing_ratio);
+    let total_sec = (total_qn * sec_per_qn + tail_seconds).clamp(0.25, 600.0);
+    let total_frames = (total_sec * sample_rate as f64).ceil() as usize;
 
     #[derive(Clone, Copy)]
     struct Scheduled {
@@ -42,21 +77,21 @@ pub fn render_timeline_sf2(
     let mut sched = Vec::with_capacity(timeline.len() * 2);
     for ev in timeline.events() {
         let Some(key) = ev.value.pitch.midi() else { continue };
-        let s_qn = apply_swing_qn(ev.onset.to_f64(), config.swing_ratio);
-        let e_qn = apply_swing_qn(ev.end().to_f64(), config.swing_ratio);
-        let s_f = (s_qn.max(0.0) * sec_per_qn * config.sample_rate as f64).round() as usize;
-        let e_f = (e_qn.max(s_qn + 0.02) * sec_per_qn * config.sample_rate as f64).round() as usize;
+        let s_qn = apply_swing_qn(ev.onset.to_f64(), swing_ratio);
+        let e_qn = apply_swing_qn(ev.end().to_f64(), swing_ratio);
+        let s_f = (s_qn.max(0.0) * sec_per_qn * sample_rate as f64).round() as usize;
+        let e_f = (e_qn.max(s_qn + 0.02) * sec_per_qn * sample_rate as f64).round() as usize;
         sched.push(Scheduled {
             frame: s_f,
             is_on: true,
-            ch: ev.value.channel as i32,
+            ch: (ev.value.channel & 0x0F) as i32,
             key: key as i32,
             vel: ev.value.velocity as i32,
         });
         sched.push(Scheduled {
             frame: e_f.max(s_f + 1),
             is_on: false,
-            ch: ev.value.channel as i32,
+            ch: (ev.value.channel & 0x0F) as i32,
             key: key as i32,
             vel: 0,
         });
@@ -87,8 +122,9 @@ pub fn render_timeline_sf2(
         samples.push(left[i]);
         samples.push(right[i]);
     }
+    soft_limit(&mut samples);
     Ok(StereoBuffer {
-        sample_rate: config.sample_rate,
+        sample_rate,
         samples,
     })
 }

@@ -87,20 +87,24 @@ impl Voicing {
         if pitches.len() <= 1 || steps == 0 {
             return Self { pitches };
         }
-        if steps > 0 {
-            for _ in 0..steps {
+        // Clamp steps to a safe musical octave span so extreme values (including `i32::MIN`)
+        // never overflow `-steps` or `Pitch::octave`.
+        let max_steps = (pitches.len() as i64) * 16;
+        let clamped = (steps as i64).clamp(-max_steps, max_steps);
+        if clamped > 0 {
+            for _ in 0..clamped {
                 let mut low = pitches.remove(0);
                 let high_semi = pitches[pitches.len() - 1].semitones();
-                while low.semitones() <= high_semi {
+                while low.semitones() <= high_semi && low.octave() < 1000 {
                     low = low + Interval::P8;
                 }
                 pitches.push(low);
             }
         } else {
-            for _ in 0..(-steps) {
+            for _ in 0..(-clamped) {
                 let mut high = pitches.pop().unwrap();
                 let low_semi = pitches[0].semitones();
-                while high.semitones() >= low_semi {
+                while high.semitones() >= low_semi && high.octave() > -1000 {
                     high = high - Interval::P8;
                 }
                 pitches.insert(0, high);

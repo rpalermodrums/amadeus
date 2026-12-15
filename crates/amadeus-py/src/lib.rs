@@ -556,11 +556,27 @@ pub fn find_key(pitches: Vec<String>) -> PyResult<Vec<(String, f64)>> {
         .collect())
 }
 
+type NeoRiemannianPathTuple = (String, String, String, usize, Option<String>);
+type PcSetInfoTuple = (
+    Option<String>,
+    Vec<u8>,
+    Vec<u8>,
+    [u8; 6],
+    Option<String>,
+    Option<String>,
+);
+type TimedNoteTuple = (f64, f64, String);
+type DecodedMidiSpelled = (f64, Vec<TimedNoteTuple>);
+type DecodedKernTuple = (String, f64, i16, Vec<TimedNoteTuple>);
+type RomanSpanTuple = (i32, f64, String, String, Option<String>);
+type DecodedRomanTextTuple = (String, Vec<RomanSpanTuple>);
+type TuningRowTuple = (String, String, Vec<(String, f64, f64)>);
+
 #[pyfunction]
 pub fn neo_riemannian_path(
     from_chord: &str,
     to_chord: &str,
-) -> PyResult<Option<(String, String, String, usize, Option<String>)>> {
+) -> PyResult<Option<NeoRiemannianPathTuple>> {
     let a: CoreChord = from_chord.parse().map_err(to_py_err)?;
     let b: CoreChord = to_chord.parse().map_err(to_py_err)?;
     Ok(core_neo_riemannian_path(&a, &b).map(|p| {
@@ -607,9 +623,7 @@ pub fn find_key_with_profile(pitches: Vec<String>, profile: &str) -> PyResult<Ve
 }
 
 #[pyfunction]
-pub fn analyze_pcset(
-    pcs: Vec<u8>,
-) -> (Option<String>, Vec<u8>, Vec<u8>, [u8; 6], Option<String>, Option<String>) {
+pub fn analyze_pcset(pcs: Vec<u8>) -> PcSetInfoTuple {
     let info = PCSet::from_pcs(pcs).describe();
     (
         info.forte,
@@ -681,7 +695,7 @@ pub fn realize_figured_bass(
 }
 
 #[pyfunction]
-pub fn decode_midi_spelled(bytes: &[u8]) -> PyResult<(f64, Vec<(f64, f64, String)>)> {
+pub fn decode_midi_spelled(bytes: &[u8]) -> PyResult<DecodedMidiSpelled> {
     let (bpm, tl) = core_decode_midi_spelled(bytes).map_err(to_py_err)?;
     let notes = tl
         .events()
@@ -692,7 +706,7 @@ pub fn decode_midi_spelled(bytes: &[u8]) -> PyResult<(f64, Vec<(f64, f64, String
 }
 
 #[pyfunction]
-pub fn decode_kern(text: &str) -> PyResult<(String, f64, i16, Vec<(f64, f64, String)>)> {
+pub fn decode_kern(text: &str) -> PyResult<DecodedKernTuple> {
     let dec = core_decode_kern(text).map_err(to_py_err)?;
     let notes = dec
         .timeline
@@ -704,9 +718,7 @@ pub fn decode_kern(text: &str) -> PyResult<(String, f64, i16, Vec<(f64, f64, Str
 }
 
 #[pyfunction]
-pub fn decode_romantext(
-    text: &str,
-) -> PyResult<(String, Vec<(i32, f64, String, String, Option<String>)>)> {
+pub fn decode_romantext(text: &str) -> PyResult<DecodedRomanTextTuple> {
     let score = core_decode_romantext(text).map_err(to_py_err)?;
     let spans = score
         .spans
@@ -721,7 +733,7 @@ pub fn decode_romantext(
 pub fn compare_tunings(
     pitch_names: Vec<String>,
     tonic_name: &str,
-) -> PyResult<Vec<(String, String, Vec<(String, f64, f64)>)>> {
+) -> PyResult<Vec<TuningRowTuple>> {
     let pitches: Vec<CorePitch> = pitch_names
         .iter()
         .map(|s| s.parse::<CorePitch>())

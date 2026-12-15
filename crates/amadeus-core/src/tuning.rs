@@ -207,7 +207,14 @@ impl ScalaTuning {
             .and_then(|s| s.parse().ok())
             .ok_or_else(|| TheoryError::parse(count_line, 0, "invalid Scala note count"))?;
 
-        let mut ratios = Vec::with_capacity(count);
+        if !root_hz.is_finite() || root_hz <= 0.0 {
+            return Err(TheoryError::parse(
+                scl_text,
+                0,
+                "Scala root_hz must be finite and positive",
+            ));
+        }
+        let mut ratios = Vec::with_capacity(count.min(1024));
         for raw in lines {
             if raw.is_empty() {
                 continue;
@@ -220,6 +227,9 @@ impl ScalaTuning {
                 let cents: f64 = tok
                     .parse()
                     .map_err(|_| TheoryError::parse(tok, 0, "invalid Scala cents value"))?;
+                if !cents.is_finite() {
+                    return Err(TheoryError::parse(tok, 0, "Scala cents must be finite"));
+                }
                 2.0_f64.powf(cents / 1200.0)
             } else if let Some((num_s, den_s)) = tok.split_once('/') {
                 let num: f64 = num_s
@@ -228,7 +238,7 @@ impl ScalaTuning {
                 let den: f64 = den_s
                     .parse()
                     .map_err(|_| TheoryError::parse(tok, 0, "invalid Scala denominator"))?;
-                if den <= 0.0 || num <= 0.0 {
+                if !num.is_finite() || !den.is_finite() || den <= 0.0 || num <= 0.0 {
                     return Err(TheoryError::parse(tok, 0, "Scala ratio must be positive"));
                 }
                 num / den
@@ -236,8 +246,22 @@ impl ScalaTuning {
                 let n: f64 = tok
                     .parse()
                     .map_err(|_| TheoryError::parse(tok, 0, "invalid Scala integer ratio"))?;
+                if !n.is_finite() || n <= 0.0 {
+                    return Err(TheoryError::parse(
+                        tok,
+                        0,
+                        "Scala integer ratio must be positive",
+                    ));
+                }
                 n
             };
+            if !ratio.is_finite() || ratio <= 0.0 {
+                return Err(TheoryError::parse(
+                    tok,
+                    0,
+                    "Scala pitch ratio must be finite and positive",
+                ));
+            }
             ratios.push(ratio);
             if ratios.len() == count {
                 break;
@@ -257,6 +281,9 @@ impl ScalaTuning {
 
 impl TuningSystem for ScalaTuning {
     fn freq_hz(&self, pitch: Pitch) -> f64 {
+        if self.degree_ratios.is_empty() {
+            return self.root_hz;
+        }
         let n = self.degree_ratios.len() as i32;
         let period = *self.degree_ratios.last().unwrap_or(&2.0);
         let diff = (pitch.semitones() - self.root.semitones()) as i32;
@@ -430,14 +457,18 @@ impl ScalaKeymap {
         let reference_hz: f64 = next_num(&mut lines, "reference Hz")?
             .parse()
             .map_err(|_| TheoryError::parse(kbm_text, 0, "invalid .kbm reference Hz"))?;
-        if reference_hz <= 0.0 {
-            return Err(TheoryError::parse(kbm_text, 0, ".kbm reference Hz must be positive"));
+        if !reference_hz.is_finite() || reference_hz <= 0.0 {
+            return Err(TheoryError::parse(
+                kbm_text,
+                0,
+                ".kbm reference Hz must be finite and positive",
+            ));
         }
         let formal_octave: usize = next_num(&mut lines, "formal octave")?
             .parse()
             .map_err(|_| TheoryError::parse(kbm_text, 0, "invalid .kbm formal octave"))?;
 
-        let mut mapping = Vec::with_capacity(map_size);
+        let mut mapping = Vec::with_capacity(map_size.min(1024));
         for raw in lines {
             if mapping.len() >= map_size {
                 break;
@@ -486,6 +517,9 @@ impl ScalaTuning {
 impl ScalaMappedTuning {
     fn ratio_for_midi(&self, midi: i32) -> f64 {
         let n_scale = self.scale.degree_ratios.len();
+        if n_scale == 0 {
+            return 1.0;
+        }
         let formal_oct = if self.keymap.formal_octave == 0 {
             n_scale
         } else {

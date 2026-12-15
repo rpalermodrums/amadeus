@@ -192,6 +192,11 @@ pub fn decode_midi_bytes(bytes: &[u8]) -> Result<(f64, Timeline<NoteEvent>), IoE
             return Err(IoError::Midi("SMPTE timecode MIDI is not supported".into()))
         }
     };
+    if ppq <= 0 {
+        return Err(IoError::Midi(
+            "MIDI header ticks_per_quarter must be positive".into(),
+        ));
+    }
     let mut bpm = 120.0;
     let mut events = Vec::new();
 

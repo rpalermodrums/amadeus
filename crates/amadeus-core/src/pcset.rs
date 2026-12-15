@@ -436,8 +436,8 @@ impl ToneRow {
     pub fn prime(&self, n: u8) -> [u8; 12] {
         let shift = n % 12;
         let mut out = [0u8; 12];
-        for i in 0..12 {
-            out[i] = (self.pcs[i] + shift) % 12;
+        for (dst, &src) in out.iter_mut().zip(self.pcs.iter()) {
+            *dst = (src + shift) % 12;
         }
         out
     }
@@ -446,8 +446,8 @@ impl ToneRow {
     pub fn inversion(&self, n: u8) -> [u8; 12] {
         let axis = (2 * self.pcs[0] as i16 + (n % 12) as i16).rem_euclid(12);
         let mut out = [0u8; 12];
-        for i in 0..12 {
-            out[i] = (axis - self.pcs[i] as i16).rem_euclid(12) as u8;
+        for (dst, &src) in out.iter_mut().zip(self.pcs.iter()) {
+            *dst = (axis - src as i16).rem_euclid(12) as u8;
         }
         out
     }
@@ -480,8 +480,8 @@ impl ToneRow {
     /// Ordered directed mod-12 intervals between adjacent row elements (length 11).
     pub fn adjacent_intervals(&self) -> [u8; 11] {
         let mut ivs = [0u8; 11];
-        for i in 0..11 {
-            ivs[i] = (self.pcs[i + 1] + 12 - self.pcs[i]) % 12;
+        for (dst, pair) in ivs.iter_mut().zip(self.pcs.windows(2)) {
+            *dst = (pair[1] + 12 - pair[0]) % 12;
         }
         ivs
     }
@@ -663,10 +663,11 @@ mod tests {
         assert!(comb.inversion_levels.contains(&5), "Op. 33a must be I5-combinatorial: {comb:?}");
 
         let mat = op33a.matrix();
-        for i in 0..12 {
-            assert_eq!(mat[i][i], 10, "main diagonal must be constant P0[0]");
+        let inv0 = op33a.inversion(0);
+        for (i, row) in mat.iter().enumerate() {
+            assert_eq!(row[i], 10, "main diagonal must be constant P0[0]");
             assert_eq!(mat[0][i], op33a.pcs()[i]);
-            assert_eq!(mat[i][0], op33a.inversion(0)[i]);
+            assert_eq!(row[0], inv0[i]);
         }
 
         // Webern Op. 24 Concerto row: all-combinatorial 6-20 (hexatonic) hexachord!

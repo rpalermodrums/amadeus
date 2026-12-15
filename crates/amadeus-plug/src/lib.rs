@@ -142,7 +142,11 @@ impl ActiveNoteSlot {
 
 pub struct AmadeusPlug {
     params: Arc<AmadeusPlugParams>,
-    active_notes: [ActiveNoteSlot; 128],
+    /// Active harmonized output voices indexed by `[input_channel][input_note]`.
+    active_notes: [[ActiveNoteSlot; 128]; 16],
+    /// Reference counts of currently sounding output notes indexed by `[out_channel][out_note]`,
+    /// preventing overlapping chords that share a pitch from prematurely cutting off held notes.
+    out_refcounts: [[u16; 128]; 16],
     next_mpe_channel: u8,
 }
 
@@ -150,13 +154,198 @@ impl Default for AmadeusPlug {
     fn default() -> Self {
         Self {
             params: Arc::new(AmadeusPlugParams::default()),
-            active_notes: [ActiveNoteSlot::empty(); 128],
+            active_notes: [[ActiveNoteSlot::empty(); 128]; 16],
+            out_refcounts: [[0; 128]; 16],
             next_mpe_channel: 1,
         }
     }
 }
 
 impl AmadeusPlug {
+    fn emit_note_on(
+        &mut self,
+        timing: u32,
+        voice_id: Option<i32>,
+        out_ch: u8,
+        out_n: u8,
+        velocity: f32,
+        emit: &mut impl FnMut(NoteEvent<()>),
+    ) {
+        let c = (out_ch as usize) & 0x0F;
+        let n = (out_n as usize).min(127);
+        self.out_refcounts[c][n] = self.out_refcounts[c][n].saturating_add(1);
+        emit(NoteEvent::NoteOn {
+            timing,
+            voice_id,
+            channel: out_ch,
+            note: out_n,
+            velocity,
+        });
+    }
+
+    fn release_slot(
+        &mut self,
+        timing: u32,
+        in_ch: u8,
+        in_note: u8,
+        velocity: f32,
+        emit: &mut impl FnMut(NoteEvent<()>),
+    ) -> bool {
+        let ch_idx = (in_ch as usize) & 0x0F;
+        let idx = (in_note as usize).min(127);
+        let len = self.active_notes[ch_idx][idx].len;
+        if len == 0 {
+            return false;
+        }
+        let notes = self.active_notes[ch_idx][idx].notes;
+        self.active_notes[ch_idx][idx].clear();
+        for &(out_ch, out_n) in &notes[..len] {
+            let c = (out_ch as usize) & 0x0F;
+            let n = (out_n as usize).min(127);
+            let rc = &mut self.out_refcounts[c][n];
+            if *rc > 0 {
+                *rc -= 1;
+            }
+            if *rc == 0 {
+                emit(NoteEvent::NoteOff {
+                    timing,
+                    voice_id: None,
+                    channel: out_ch,
+                    note: out_n,
+                    velocity,
+                });
+            }
+        }
+        true
+    }
+
+    fn release_all_on_channel(
+        &mut self,
+        timing: u32,
+        in_ch: u8,
+        emit: &mut impl FnMut(NoteEvent<()>),
+    ) {
+        let ch_idx = (in_ch as usize) & 0x0F;
+        for note in 0..128u8 {
+            if self.active_notes[ch_idx][note as usize].len > 0 {
+                self.release_slot(timing, in_ch, note, 0.0, emit);
+            }
+        }
+    }
+
+    fn handle_event(
+        &mut self,
+        event: NoteEvent<()>,
+        mode: HarmonyMode,
+        key: Key,
+        tuning: TuningChoice,
+        bend_range: f64,
+        emit: &mut impl FnMut(NoteEvent<()>),
+    ) {
+        match event {
+            NoteEvent::NoteOn {
+                timing,
+                voice_id,
+                channel,
+                note,
+                velocity,
+            } => {
+                // Standard MIDI running-status NoteOff: NoteOn with velocity <= 0.0
+                if velocity <= 0.0 {
+                    if !self.release_slot(timing, channel, note, 0.0, emit) {
+                        emit(NoteEvent::NoteOff {
+                            timing,
+                            voice_id: None,
+                            channel,
+                            note,
+                            velocity: 0.0,
+                        });
+                    }
+                    return;
+                }
+
+                let ch_idx = (channel as usize) & 0x0F;
+                let idx = (note as usize).min(127);
+                // Release any stale voices on this (channel, key) first to guarantee zero stuck notes
+                self.release_slot(timing, channel, note, 0.0, emit);
+
+                if mode == HarmonyMode::Bypass {
+                    self.active_notes[ch_idx][idx].push(channel, note);
+                    self.emit_note_on(timing, voice_id, channel, note, velocity, emit);
+                } else if mode == HarmonyMode::MicrotonalMpe {
+                    let spelled = key.spell_midi(note).unwrap_or_else(|_| {
+                        Pitch::from_midi(note, SpellingPreference::Neutral).unwrap_or(Pitch::C4)
+                    });
+                    let hz = Self::freq_for_tuning(tuning, key, spelled);
+                    let midi_f = 69.0 + 12.0 * (hz / 440.0).log2();
+                    let base_key = midi_f.round().clamp(0.0, 127.0) as u8;
+                    let delta = midi_f - base_key as f64;
+                    // nih-plug MidiPitchBend value is normalized [0.0, 1.0] with 0.5 = center
+                    let bend_norm = (0.5 + 0.5 * (delta / bend_range)).clamp(0.0, 1.0) as f32;
+
+                    let mpe_ch = self.next_mpe_channel;
+                    self.next_mpe_channel = if self.next_mpe_channel >= 15 {
+                        1
+                    } else {
+                        self.next_mpe_channel + 1
+                    };
+
+                    emit(NoteEvent::MidiPitchBend {
+                        timing,
+                        channel: mpe_ch,
+                        value: bend_norm,
+                    });
+                    self.active_notes[ch_idx][idx].push(mpe_ch, base_key);
+                    self.emit_note_on(timing, None, mpe_ch, base_key, velocity, emit);
+                } else {
+                    let (chord_notes, count) = Self::compute_chord_notes(mode, key, note);
+                    for &n in &chord_notes[..count] {
+                        self.active_notes[ch_idx][idx].push(channel, n);
+                        self.emit_note_on(timing, None, channel, n, velocity, emit);
+                    }
+                }
+            }
+            NoteEvent::NoteOff {
+                timing,
+                channel,
+                note,
+                velocity,
+                ..
+            } => {
+                if !self.release_slot(timing, channel, note, velocity, emit) {
+                    emit(NoteEvent::NoteOff {
+                        timing,
+                        voice_id: None,
+                        channel,
+                        note,
+                        velocity,
+                    });
+                }
+            }
+            NoteEvent::MidiCC {
+                timing,
+                channel,
+                cc,
+                value,
+            } => {
+                // CC 120 (All Sound Off) / CC 123 (All Notes Off)
+                if cc == 120 || cc == 123 {
+                    self.release_all_on_channel(timing, channel, emit);
+                }
+                emit(NoteEvent::MidiCC {
+                    timing,
+                    channel,
+                    cc,
+                    value,
+                });
+            }
+            other => {
+                // Pass through remaining CCs, sustain pedal, pitch bend, etc.
+                emit(other);
+            }
+        }
+    }
+
     fn compute_chord_notes(mode: HarmonyMode, key: Key, input_midi: u8) -> ([u8; 4], usize) {
         let mut out = [input_midi; 4];
         let spelled = key
@@ -286,9 +475,12 @@ impl Plugin for AmadeusPlug {
     }
 
     fn reset(&mut self) {
-        for slot in &mut self.active_notes {
-            slot.clear();
+        for ch in &mut self.active_notes {
+            for slot in ch {
+                slot.clear();
+            }
         }
+        self.out_refcounts = [[0; 128]; 16];
         self.next_mpe_channel = 1;
     }
 
@@ -304,119 +496,9 @@ impl Plugin for AmadeusPlug {
         let bend_range = self.params.mpe_bend_range.value().clamp(1, 96) as f64;
 
         while let Some(event) = context.next_event() {
-            match event {
-                NoteEvent::NoteOn {
-                    timing,
-                    voice_id,
-                    channel,
-                    note,
-                    velocity,
-                } => {
-                    let idx = (note as usize).min(127);
-                    // Release any stale voices on this key first to guarantee zero stuck notes
-                    if self.active_notes[idx].len > 0 {
-                        for k in 0..self.active_notes[idx].len {
-                            let (old_ch, old_n) = self.active_notes[idx].notes[k];
-                            context.send_event(NoteEvent::NoteOff {
-                                timing,
-                                voice_id: None,
-                                channel: old_ch,
-                                note: old_n,
-                                velocity: 0.0,
-                            });
-                        }
-                        self.active_notes[idx].clear();
-                    }
-
-                    if mode == HarmonyMode::Bypass {
-                        self.active_notes[idx].push(channel, note);
-                        context.send_event(NoteEvent::NoteOn {
-                            timing,
-                            voice_id,
-                            channel,
-                            note,
-                            velocity,
-                        });
-                    } else if mode == HarmonyMode::MicrotonalMpe {
-                        let spelled = key.spell_midi(note).unwrap_or_else(|_| {
-                            Pitch::from_midi(note, SpellingPreference::Neutral).unwrap_or(Pitch::C4)
-                        });
-                        let hz = Self::freq_for_tuning(tuning, key, spelled);
-                        let midi_f = 69.0 + 12.0 * (hz / 440.0).log2();
-                        let base_key = midi_f.round().clamp(0.0, 127.0) as u8;
-                        let delta = midi_f - base_key as f64;
-                        // nih-plug MidiPitchBend value is normalized [0.0, 1.0] with 0.5 = center
-                        let bend_norm = (0.5 + 0.5 * (delta / bend_range)).clamp(0.0, 1.0) as f32;
-
-                        let mpe_ch = self.next_mpe_channel;
-                        self.next_mpe_channel = if self.next_mpe_channel >= 15 {
-                            1
-                        } else {
-                            self.next_mpe_channel + 1
-                        };
-
-                        context.send_event(NoteEvent::MidiPitchBend {
-                            timing,
-                            channel: mpe_ch,
-                            value: bend_norm,
-                        });
-                        context.send_event(NoteEvent::NoteOn {
-                            timing,
-                            voice_id: None,
-                            channel: mpe_ch,
-                            note: base_key,
-                            velocity,
-                        });
-                        self.active_notes[idx].push(mpe_ch, base_key);
-                    } else {
-                        let (chord_notes, count) = Self::compute_chord_notes(mode, key, note);
-                        for &n in &chord_notes[..count] {
-                            self.active_notes[idx].push(channel, n);
-                            context.send_event(NoteEvent::NoteOn {
-                                timing,
-                                voice_id: None,
-                                channel,
-                                note: n,
-                                velocity,
-                            });
-                        }
-                    }
-                }
-                NoteEvent::NoteOff {
-                    timing,
-                    channel,
-                    note,
-                    velocity,
-                    ..
-                } => {
-                    let idx = (note as usize).min(127);
-                    if self.active_notes[idx].len > 0 {
-                        for k in 0..self.active_notes[idx].len {
-                            let (out_ch, out_n) = self.active_notes[idx].notes[k];
-                            context.send_event(NoteEvent::NoteOff {
-                                timing,
-                                voice_id: None,
-                                channel: out_ch,
-                                note: out_n,
-                                velocity,
-                            });
-                        }
-                        self.active_notes[idx].clear();
-                    } else {
-                        context.send_event(NoteEvent::NoteOff {
-                            timing,
-                            voice_id: None,
-                            channel,
-                            note,
-                            velocity,
-                        });
-                    }
-                }
-                other => {
-                    // Pass through CCs, sustain pedal, pitch bend, etc.
-                    context.send_event(other);
-                }
-            }
+            self.handle_event(event, mode, key, tuning, bend_range, &mut |ev| {
+                context.send_event(ev);
+            });
         }
 
         ProcessStatus::Normal
@@ -444,3 +526,234 @@ impl Vst3Plugin for AmadeusPlug {
 
 nih_export_clap!(AmadeusPlug);
 nih_export_vst3!(AmadeusPlug);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn c_major() -> Key {
+        Key::major(SpelledPitchClass::C)
+    }
+
+    fn note_on(ch: u8, note: u8, vel: f32) -> NoteEvent<()> {
+        NoteEvent::NoteOn {
+            timing: 0,
+            voice_id: None,
+            channel: ch,
+            note,
+            velocity: vel,
+        }
+    }
+
+    fn note_off(ch: u8, note: u8) -> NoteEvent<()> {
+        NoteEvent::NoteOff {
+            timing: 0,
+            voice_id: None,
+            channel: ch,
+            note,
+            velocity: 0.0,
+        }
+    }
+
+    #[test]
+    fn velocity_zero_note_on_releases_harmonized_chord() {
+        let mut plug = AmadeusPlug::default();
+        let mut out = Vec::new();
+        plug.handle_event(
+            note_on(0, 60, 0.8),
+            HarmonyMode::VoiceLedTriad,
+            c_major(),
+            TuningChoice::TwelveTet,
+            48.0,
+            &mut |e| out.push(e),
+        );
+        let on_notes: Vec<u8> = out
+            .iter()
+            .filter_map(|e| match *e {
+                NoteEvent::NoteOn { note, .. } => Some(note),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(on_notes, vec![60, 64, 67], "C major triad expected");
+
+        out.clear();
+        // Running-status NoteOff (NoteOn with velocity == 0.0)
+        plug.handle_event(
+            note_on(0, 60, 0.0),
+            HarmonyMode::VoiceLedTriad,
+            c_major(),
+            TuningChoice::TwelveTet,
+            48.0,
+            &mut |e| out.push(e),
+        );
+        let off_notes: Vec<u8> = out
+            .iter()
+            .filter_map(|e| match *e {
+                NoteEvent::NoteOff { note, .. } => Some(note),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(off_notes, vec![60, 64, 67]);
+        assert!(out.iter().all(|e| matches!(e, NoteEvent::NoteOff { .. })));
+    }
+
+    #[test]
+    fn overlapping_chords_refcount_shared_pitches() {
+        let mut plug = AmadeusPlug::default();
+        let mut out = Vec::new();
+        // C4 -> C E G (60, 64, 67)
+        plug.handle_event(
+            note_on(0, 60, 0.8),
+            HarmonyMode::VoiceLedTriad,
+            c_major(),
+            TuningChoice::TwelveTet,
+            48.0,
+            &mut |e| out.push(e),
+        );
+        // E4 -> E G B (64, 67, 71) — shares E4(64) and G4(67)!
+        plug.handle_event(
+            note_on(0, 64, 0.8),
+            HarmonyMode::VoiceLedTriad,
+            c_major(),
+            TuningChoice::TwelveTet,
+            48.0,
+            &mut |e| out.push(e),
+        );
+        out.clear();
+        // Releasing C4 must ONLY turn off C4(60); E4(64) & G4(67) stay held for the E minor triad!
+        plug.handle_event(
+            note_off(0, 60),
+            HarmonyMode::VoiceLedTriad,
+            c_major(),
+            TuningChoice::TwelveTet,
+            48.0,
+            &mut |e| out.push(e),
+        );
+        let offs1: Vec<u8> = out
+            .iter()
+            .filter_map(|e| match *e {
+                NoteEvent::NoteOff { note, .. } => Some(note),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(offs1, vec![60]);
+
+        out.clear();
+        // Releasing E4 now turns off E4(64), G4(67), B4(71)
+        plug.handle_event(
+            note_off(0, 64),
+            HarmonyMode::VoiceLedTriad,
+            c_major(),
+            TuningChoice::TwelveTet,
+            48.0,
+            &mut |e| out.push(e),
+        );
+        let offs2: Vec<u8> = out
+            .iter()
+            .filter_map(|e| match *e {
+                NoteEvent::NoteOff { note, .. } => Some(note),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(offs2, vec![64, 67, 71]);
+    }
+
+    #[test]
+    fn multi_channel_same_pitch_isolated_and_mode_switch_clean() {
+        let mut plug = AmadeusPlug::default();
+        let mut out = Vec::new();
+        // Ch 0 C4 in VoiceLedTriad, Ch 1 C4 in RootlessJazz
+        plug.handle_event(
+            note_on(0, 60, 0.8),
+            HarmonyMode::VoiceLedTriad,
+            c_major(),
+            TuningChoice::TwelveTet,
+            48.0,
+            &mut |e| out.push(e),
+        );
+        plug.handle_event(
+            note_on(1, 60, 0.8),
+            HarmonyMode::RootlessJazz,
+            c_major(),
+            TuningChoice::TwelveTet,
+            48.0,
+            &mut |e| out.push(e),
+        );
+        out.clear();
+        // Switch mode to Bypass while notes are held, then release Ch 0 C4
+        plug.handle_event(
+            note_off(0, 60),
+            HarmonyMode::Bypass,
+            c_major(),
+            TuningChoice::TwelveTet,
+            48.0,
+            &mut |e| out.push(e),
+        );
+        let ch0_offs: Vec<(u8, u8)> = out
+            .iter()
+            .filter_map(|e| match *e {
+                NoteEvent::NoteOff { channel, note, .. } => Some((channel, note)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ch0_offs, vec![(0, 60), (0, 64), (0, 67)]);
+
+        // Ch 1 should still have its RootlessJazz notes active and release cleanly via CC123
+        out.clear();
+        plug.handle_event(
+            NoteEvent::MidiCC {
+                timing: 0,
+                channel: 1,
+                cc: 123,
+                value: 0.0,
+            },
+            HarmonyMode::Bypass,
+            c_major(),
+            TuningChoice::TwelveTet,
+            48.0,
+            &mut |e| out.push(e),
+        );
+        let ch1_offs: Vec<u8> = out
+            .iter()
+            .filter_map(|e| match *e {
+                NoteEvent::NoteOff { channel: 1, note, .. } => Some(note),
+                _ => None,
+            })
+            .collect();
+        assert!(ch1_offs.len() >= 3, "CC123 must release held voices on ch 1: {ch1_offs:?}");
+    }
+
+    #[test]
+    fn microtonal_mpe_allocates_member_channels_with_pitch_bend() {
+        let mut plug = AmadeusPlug::default();
+        let mut out = Vec::new();
+        plug.handle_event(
+            note_on(0, 64, 0.75), // E4 in C major 5-limit JI (~ -13.7 cents!)
+            HarmonyMode::MicrotonalMpe,
+            c_major(),
+            TuningChoice::FiveLimitJi,
+            48.0,
+            &mut |e| out.push(e),
+        );
+        assert_eq!(out.len(), 2);
+        match out[0] {
+            NoteEvent::MidiPitchBend { channel, value, .. } => {
+                assert_eq!(channel, 1);
+                assert!(value < 0.5, "5-limit JI major 3rd E4 must bend flat of 12-TET: {value}");
+            }
+            other => panic!("expected MidiPitchBend first, got {other:?}"),
+        }
+        assert!(matches!(out[1], NoteEvent::NoteOn { channel: 1, note: 64, .. }));
+
+        out.clear();
+        plug.handle_event(
+            note_off(0, 64),
+            HarmonyMode::MicrotonalMpe,
+            c_major(),
+            TuningChoice::FiveLimitJi,
+            48.0,
+            &mut |e| out.push(e),
+        );
+        assert!(matches!(out[0], NoteEvent::NoteOff { channel: 1, note: 64, .. }));
+    }
+}
