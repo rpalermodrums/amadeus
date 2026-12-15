@@ -23,7 +23,7 @@ Named after **Wolfgang Amadeus Mozart**, `amadeus` models pitch, harmony, voice 
   - Pure-Rust codecs for **Standard MIDI** (including **MPE microtonal MIDI** and `PS13s1`-spelled decoding), **Native MIDI 2.0 UMP & Clip Files (`SMF2CLIP` / `.midi2`, Pitch 7.25 `~0.000003¢`)**, **MIDI Tuning Standard (MTS)** Bulk Tuning Dump (`.syx`) / Single-Note Retune / MTS-ESP 128-note Hz tables, **OSC 1.0** binary packets, **MusicXML**, **Humdrum `**kern`**, **RomanText (`.rntxt`)**, **LilyPond (`.ly`)**, and **WAV (`.wav`)**.
 - **Zero-Asset Audio, Real-Time WebAudio & DAW Plugin (`amadeus-audio`, `amadeus-worklet`, `amadeus-plug`)**
   - **7 zero-asset studio patches** (Rhodes EP, Warm Grand Piano, Upright Bass, Tenor Sax, Muted Trumpet, Jazz Guitar, Vibraphone), 4 acoustic drum grooves (`Swing`, `Bossa`, `BoomBap`, `BalladBrushes`), stereo room reverb, plus optional SoundFont2 (`.sf2`) rendering via `rustysynth`.
-  - **Zero-allocation C-ABI Rust→WASM `AudioWorklet`** (`amadeus-worklet`) for real-time 16-voice polyphonic microtonal playback in any browser without COOP/COEP headers.
+  - **Zero-allocation C-ABI Rust→WASM 6-Bus `AudioWorklet` v2** (`amadeus-worklet`, `< 64 KB`, `0` host imports): 32-voice polyphonic real-time jazz ensemble synthesizer (**Rhodes EP, Grand Piano, Plucked Upright Bass, Brush & Ride Jazz Drums, Hollowbody Guitar, 5-Horn Brass/Reed Dual-Formant**), 512-slot sample-accurate scheduled event queue, per-bus gain/pan/mute mixer, and live VU peak metering in any browser without COOP/COEP headers.
   - **Native CLAP & VST3 MIDI-FX Plugin** (`amadeus-plug`) via `nih-plug` with Voice-Led Triads, Rootless Jazz, Neo-Riemannian `P`/`L`/`R`, Microtonal MPE, live MTS/MTS-ESP tuning table export, and `scripts/bundle-plugins.sh` packaging.
 
 ---
@@ -65,7 +65,7 @@ flowchart LR
 | [`crates/amadeus-audio`](crates/amadeus-audio) | Zero-asset 7-patch studio synthesizer, multi-groove drums, room reverb, optional SF2 (`rustysynth`), native `cpal`/`rodio` playback | Native + `wasm32` (`--no-default-features`) |
 | [`crates/amadeus-cli`](crates/amadeus-cli) | Terminal CLI for instant playback, voice leading, Tonnetz paths, figured bass, PC sets, PS13s1 spelling, and score analysis | Native binary |
 | [`crates/amadeus-wasm`](crates/amadeus-wasm) | `wasm-bindgen` bindings exposing core theory, score DOM, notation I/O, and audio PCM rendering to browsers & JS runtimes | `wasm32-unknown-unknown` |
-| [`crates/amadeus-worklet`](crates/amadeus-worklet) | Ultra-lightweight (~28 KB) zero-allocation C-ABI Rust→WASM real-time 16-voice polyphonic microtonal `AudioWorklet` synth | `wasm32-unknown-unknown` + native tests |
+| [`crates/amadeus-worklet`](crates/amadeus-worklet) | Ultra-lightweight (`~50 KB`, `0` imports) zero-allocation C-ABI Rust→WASM 32-voice **6-bus** jazz band `AudioWorklet` synth with 512-slot sample-accurate scheduler & VU peaks | `wasm32-unknown-unknown` + native tests |
 | [`crates/amadeus-plug`](crates/amadeus-plug) | Native **CLAP & VST3** MIDI-FX plugin (`nih-plug`) with channel-isolated refcounted harmonization, Tonnetz `P`/`L`/`R`, and MPE | Native DAW plugin (`cdylib`) |
 | [`crates/amadeus-py`](crates/amadeus-py) & [`python/amadeus`](python/amadeus) | Python bindings (`PyO3` + `abi3-py311`) with complete `.pyi` type stubs built via `maturin` | Python 3.11+ |
 | [`packages/amadeus-ts`](packages/amadeus-ts) | TypeScript SDK, Web Audio player, `AudioWorklet` processor, and interactive browser studios (`demo/index.html`, `demo/lab.html`) | Browser / Node / TypeScript |

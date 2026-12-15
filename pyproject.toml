@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "amadeus-music"
-version = "0.3.0"
+version = "0.4.0"
 description = "Algebraic, enharmonic-exact general music theory core with MIDI, notation, and immediate audio playback"
 requires-python = ">=3.11"
 license = { text = "MIT OR Apache-2.0" }

@@ -218,6 +218,45 @@
       <div class="tuning-list" id="tuningList"></div>
     </section>
 
+    <!-- LAB 3B: 6-Bus Real-Time Rust/WASM AudioWorklet v2 Ensemble Audition Strip -->
+    <section class="card" id="sixBusStripCard">
+      <div class="row" style="justify-content:space-between">
+        <h2>🎚️ 6-Bus Real-Time Rust/WASM AudioWorklet v2 Ensemble Strip (<code>&lt;64 KB</code> · 32 Voices)</h2>
+        <div class="row">
+          <span class="pill mint" id="sixBusStatusPill">6 Buses Ready · Sample-Accurate Queue</span>
+          <button id="sixBusGrooveBtn" class="btn-gold">⚡ Play 6-Bus Swing Groove</button>
+          <button id="sixBusStopBtn">■ Stop</button>
+        </div>
+      </div>
+      <p class="sub">Audition all 6 zero-allocation C-ABI synthesis buses directly inside <code>amadeus_worklet.wasm</code> (with live <code>busPeaks</code> VU meters and sample-accurate <code>scheduleEvents</code> timing):</p>
+      <div class="grid-2" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px" id="sixBusGrid">
+        <div class="tuning-row" style="grid-template-columns:1fr; gap:6px" data-bus="0">
+          <div class="row" style="justify-content:space-between"><strong>0 · Rhodes EP</strong><button class="btn-primary" data-audition-bus="0">▶ Hit</button></div>
+          <div style="height:6px; background:#0d111b; border-radius:4px; overflow:hidden"><div data-vu-bus="0" style="height:100%; width:0%; background:var(--sky); transition:width 60ms linear"></div></div>
+        </div>
+        <div class="tuning-row" style="grid-template-columns:1fr; gap:6px" data-bus="1">
+          <div class="row" style="justify-content:space-between"><strong>1 · Grand Piano</strong><button class="btn-primary" data-audition-bus="1">▶ Hit</button></div>
+          <div style="height:6px; background:#0d111b; border-radius:4px; overflow:hidden"><div data-vu-bus="1" style="height:100%; width:0%; background:var(--mint); transition:width 60ms linear"></div></div>
+        </div>
+        <div class="tuning-row" style="grid-template-columns:1fr; gap:6px" data-bus="2">
+          <div class="row" style="justify-content:space-between"><strong>2 · Upright Bass</strong><button class="btn-primary" data-audition-bus="2">▶ Hit</button></div>
+          <div style="height:6px; background:#0d111b; border-radius:4px; overflow:hidden"><div data-vu-bus="2" style="height:100%; width:0%; background:var(--gold); transition:width 60ms linear"></div></div>
+        </div>
+        <div class="tuning-row" style="grid-template-columns:1fr; gap:6px" data-bus="3">
+          <div class="row" style="justify-content:space-between"><strong>3 · Jazz Drums</strong><button class="btn-primary" data-audition-bus="3">▶ Hit</button></div>
+          <div style="height:6px; background:#0d111b; border-radius:4px; overflow:hidden"><div data-vu-bus="3" style="height:100%; width:0%; background:var(--violet); transition:width 60ms linear"></div></div>
+        </div>
+        <div class="tuning-row" style="grid-template-columns:1fr; gap:6px" data-bus="4">
+          <div class="row" style="justify-content:space-between"><strong>4 · Hollow Guitar</strong><button class="btn-primary" data-audition-bus="4">▶ Hit</button></div>
+          <div style="height:6px; background:#0d111b; border-radius:4px; overflow:hidden"><div data-vu-bus="4" style="height:100%; width:0%; background:var(--mint); transition:width 60ms linear"></div></div>
+        </div>
+        <div class="tuning-row" style="grid-template-columns:1fr; gap:6px" data-bus="5">
+          <div class="row" style="justify-content:space-between"><strong>5 · 5-Horn Brass</strong><button class="btn-primary" data-audition-bus="5">▶ Hit</button></div>
+          <div style="height:6px; background:#0d111b; border-radius:4px; overflow:hidden"><div data-vu-bus="5" style="height:100%; width:0%; background:var(--gold); transition:width 60ms linear"></div></div>
+        </div>
+      </div>
+    </section>
+
     <!-- LAB 4: Chew Spiral Array 3D Tonal Tension & VoSA Polyphonic Voice Separation -->
     <div class="grid-2">
       <section class="card">
@@ -370,8 +409,15 @@
         node.connect(workletCtx.destination);
         await new Promise((resolve, reject) => {
           node.port.onmessage = (ev) => {
-            if (ev.data && ev.data.type === "ready") resolve();
-            else if (ev.data && ev.data.type === "error") reject(new Error(ev.data.message));
+            if (!ev.data) return;
+            if (ev.data.type === "ready") resolve();
+            else if (ev.data.type === "error") reject(new Error(ev.data.message));
+            else if (ev.data.type === "busPeaks" && Array.isArray(ev.data.peaks)) {
+              ev.data.peaks.forEach((pk, idx) => {
+                const bar = document.querySelector(`[data-vu-bus="${idx}"]`);
+                if (bar) bar.style.width = `${Math.min(100, Math.round(pk * 140))}%`;
+              });
+            }
           };
           const copy = workletBytes.slice(0);
           node.port.postMessage({ type: "wasm", bytes: copy }, [copy]);
@@ -414,6 +460,100 @@
       // Pure 5-Limit Just Intonation Cmaj9 chord in real-time Rust/WASM AudioWorklet!
       const c4 = 261.6256;
       playMicrotonalWorklet([c4, c4 * 1.25, c4 * 1.5, c4 * 1.875, c4 * 2.25]);
+    };
+
+    // -------------------------------------------------------------------------
+    // LAB 3B: 6-Bus Ensemble Patch Audition Strip (v2 Worklet C-ABI)
+    // -------------------------------------------------------------------------
+    const midiToHz = (m) => 440.0 * Math.pow(2, (m - 69) / 12);
+    const sixBusStatusPill = document.getElementById("sixBusStatusPill");
+
+    document.querySelectorAll("[data-audition-bus]").forEach((btn) => {
+      btn.onclick = async () => {
+        const bus = Number(btn.getAttribute("data-audition-bus"));
+        const node = await ensureWorklet();
+        if (!node || !workletCtx) return;
+        const sr = workletCtx.sampleRate || 44100;
+        node.port.postMessage({ type: "clearSchedule" });
+        const events = [];
+        if (bus === 0 || bus === 1) {
+          // Lush Dm9 shell voicing
+          [53, 57, 60, 64].forEach((m, i) => events.push({
+            bus, tag: 300 + i, hz: midiToHz(m), velocity: 0.78,
+            delayFrames: Math.round(i * 0.025 * sr), durationFrames: Math.round(1.1 * sr),
+          }));
+        } else if (bus === 2) {
+          // Walking Upright Bass line D2 -> F2 -> G2 -> A2
+          [38, 41, 43, 45].forEach((m, i) => events.push({
+            bus: 2, tag: 400 + i, hz: midiToHz(m), velocity: 0.88,
+            delayFrames: Math.round(i * 0.36 * sr), durationFrames: Math.round(0.32 * sr),
+          }));
+        } else if (bus === 3) {
+          // Classic swing ride + hi-hat 2/4 + snare/kick
+          const pat = [[51, 0], [36, 0], [51, 0.40], [42, 0.40], [51, 0.66], [38, 0.80], [51, 0.80], [51, 1.20], [42, 1.20]];
+          pat.forEach(([m, sec], i) => events.push({
+            bus: 3, tag: m, hz: midiToHz(m), velocity: m === 51 ? 0.72 : 0.84,
+            delayFrames: Math.round(sec * sr), durationFrames: 0,
+          }));
+        } else if (bus === 4) {
+          // Warm Hollowbody Guitar Drop-2 C6 voicing
+          [55, 60, 64, 69].forEach((m, i) => events.push({
+            bus: 4, tag: 500 + i, hz: midiToHz(m), velocity: 0.80,
+            delayFrames: Math.round(i * 0.03 * sr), durationFrames: Math.round(1.0 * sr),
+          }));
+        } else {
+          // 5-Horn Supersax harmonized G13 shout chord
+          [59, 64, 65, 69, 71].forEach((m, i) => events.push({
+            bus: 5, tag: 600 + i, hz: midiToHz(m), velocity: 0.76,
+            delayFrames: Math.round(i * 0.01 * sr), durationFrames: Math.round(0.95 * sr),
+          }));
+        }
+        node.port.postMessage({ type: "scheduleEvents", events });
+        sixBusStatusPill.textContent = `Auditioning Bus ${bus} (${events.length} scheduled events)`;
+      };
+    });
+
+    document.getElementById("sixBusGrooveBtn").onclick = async () => {
+      const node = await ensureWorklet();
+      if (!node || !workletCtx) return;
+      const sr = workletCtx.sampleRate || 44100;
+      const beat = 60 / 136; // 136 BPM jazz swing
+      node.port.postMessage({ type: "panic" });
+      const events = [];
+      // 4-beat ii-V swing bar across ALL 6 buses via sample-accurate scheduleEvents!
+      [38, 41, 43, 47].forEach((m, b) => events.push({
+        bus: 2, tag: 100 + b, hz: midiToHz(m), velocity: 0.88,
+        delayFrames: Math.round(b * beat * sr), durationFrames: Math.round(beat * 0.9 * sr),
+      }));
+      [0, 1, 1.62, 2, 3, 3.62].forEach((b, i) => events.push({
+        bus: 3, tag: 51, hz: midiToHz(51), velocity: i % 3 === 2 ? 0.56 : 0.74,
+        delayFrames: Math.round(b * beat * sr), durationFrames: 0,
+      }));
+      [1, 3].forEach((b) => events.push({
+        bus: 3, tag: 42, hz: midiToHz(42), velocity: 0.76,
+        delayFrames: Math.round(b * beat * sr), durationFrames: 0,
+      }));
+      // Rhodes Dm9 on beat 0, Guitar G13 on beat 2, Brass shout on beat 3.62
+      [53, 57, 60, 64].forEach((m, i) => events.push({
+        bus: 0, tag: 200 + i, hz: midiToHz(m), velocity: 0.70,
+        delayFrames: Math.round(0.02 * i * sr), durationFrames: Math.round(beat * 1.7 * sr),
+      }));
+      [53, 59, 64, 69].forEach((m, i) => events.push({
+        bus: 4, tag: 220 + i, hz: midiToHz(m), velocity: 0.72,
+        delayFrames: Math.round((2 * beat + 0.02 * i) * sr), durationFrames: Math.round(beat * 1.4 * sr),
+      }));
+      [62, 65, 69, 72, 76].forEach((m, i) => events.push({
+        bus: 5, tag: 240 + i, hz: midiToHz(m), velocity: 0.74,
+        delayFrames: Math.round(3.62 * beat * sr), durationFrames: Math.round(beat * 1.1 * sr),
+      }));
+      node.port.postMessage({ type: "scheduleEvents", events });
+      sixBusStatusPill.textContent = `⚡ Playing 6-Bus Swing Bar (${events.length} sample-accurate events)`;
+    };
+
+    document.getElementById("sixBusStopBtn").onclick = () => {
+      if (workletNode) workletNode.port.postMessage({ type: "panic" });
+      document.querySelectorAll("[data-vu-bus]").forEach((bar) => { bar.style.width = "0%"; });
+      sixBusStatusPill.textContent = "6 Buses Ready · Stopped";
     };
 
     let audioCtx = null;
