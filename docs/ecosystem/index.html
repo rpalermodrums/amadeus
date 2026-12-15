@@ -2641,21 +2641,32 @@
           item.node.detail.toLowerCase().includes(q) ||
           (item.node.lines || []).some(l => l.toLowerCase().includes(q))
         ).slice(0, 12);
+        searchResults.replaceChildren();
         if (matches.length === 0) {
-          searchResults.innerHTML = `<div class="p-3 text-xs text-[var(--muted-foreground)]">No schematic nodes matched “${q}”.</div>`;
+          const emptyEl = document.createElement("div");
+          emptyEl.className = "p-3 text-xs text-[var(--muted-foreground)]";
+          emptyEl.textContent = `No schematic nodes matched “${q}”.`;
+          searchResults.append(emptyEl);
         } else {
-          searchResults.innerHTML = matches.map((m, i) => `
-            <button type="button" data-idx="${i}" class="omni-item w-full text-left px-3 py-2 hover:bg-[var(--background)] flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--primary)]">
-              <div class="min-w-0">
-                <div class="font-bold text-[var(--foreground)] truncate">${m.node.title}</div>
-                <div class="font-mono text-[var(--muted-foreground)] truncate">${m.node.tag}</div>
-              </div>
-              <span translate="no" class="shrink-0 px-2 py-0.5 rounded-full text-xs font-mono border ${(REPO_COLOR[m.node.repo] || REPO_COLOR.bus).pill}">${m.gTitle}</span>
-            </button>
-          `).join("");
-          searchResults.querySelectorAll(".omni-item").forEach(btn => {
+          matches.forEach((m) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "omni-item w-full text-left px-3 py-2 hover:bg-[var(--background)] flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--primary)]";
+            const left = document.createElement("div");
+            left.className = "min-w-0";
+            const tDiv = document.createElement("div");
+            tDiv.className = "font-bold text-[var(--foreground)] truncate";
+            tDiv.textContent = m.node.title;
+            const mDiv = document.createElement("div");
+            mDiv.className = "font-mono text-[var(--muted-foreground)] truncate";
+            mDiv.textContent = m.node.tag;
+            left.append(tDiv, mDiv);
+            const badge = document.createElement("span");
+            badge.setAttribute("translate", "no");
+            badge.className = `shrink-0 px-2 py-0.5 rounded-full text-xs font-mono border ${(REPO_COLOR[m.node.repo] || REPO_COLOR.bus).pill}`;
+            badge.textContent = m.gTitle;
+            btn.append(left, badge);
             btn.addEventListener("click", () => {
-              const m = matches[Number(btn.dataset.idx)];
               searchResults.hidden = true;
               searchInput.value = "";
               if (canvasState.graphId !== m.gid) {
@@ -2664,6 +2675,7 @@
                 selectCanvasNode(m.node.id, true, true);
               }
             });
+            searchResults.append(btn);
           });
         }
         searchResults.hidden = false;
