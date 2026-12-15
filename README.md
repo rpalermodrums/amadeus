@@ -15,15 +15,16 @@ Named after **Wolfgang Amadeus Mozart**, `amadeus` models pitch, harmony, voice 
   - **Contextual MIDI Pitch Spelling (`PS13s1`)**: O(N) sliding-window tonal center tracking + neighbor cleanup (`spell_midi_notes`).
   - **Complete Pitch-Class Set Theory & 12-Tone Serialism**: All **224 Forte set classes** (4,096 12-bit masks), prime/normal form, interval-class vector, Z-mates, K/Kh complexes, and 12×12 `ToneRow` matrices with hexachordal combinatoriality and all-interval detection.
   - **Harmony, Dual Dialects & Key Finding**: Recursive-descent chord parser/detector, Roman numeral analysis with explicit `Dialect::Classical` vs `Dialect::Jazz` semantics (`N6`, `It+6`/`Fr+6`/`Ger+6`, cadential `6/4`, secondary dominants), multi-profile key finding (Krumhansl-Kessler, Temperley-Kostka-Payne, Bellman-Budge), and Viterbi local modulation tracking.
-  - **Voice Leading, Counterpoint & Figured Bass**: Viterbi DP voice leading (`Close`, `Drop2`, `Drop3`, `Rootless`, `Shell`, `Quartal`, `SATB`), Neo-Riemannian Tonnetz (`P`/`L`/`R` shortest paths), Fux species counterpoint (**1st, 2nd, and 4th species** suspensions), Baroque **figured bass** SATB realization, and ergonomic guitar/bass/ukulele fretboard solver.
+  - **Voice Leading, Counterpoint & Figured Bass**: Viterbi DP voice leading (`Close`, `Drop2`, `Drop3`, `Rootless`, `Shell`, `Quartal`, `SATB`), Neo-Riemannian Tonnetz (`P`/`L`/`R` shortest paths), complete **Fux 1st–5th (Florid) species counterpoint** (passing/neighbor tones, *nota cambiata*, tied/ornamented suspensions), Baroque **figured bass** SATB realization, and ergonomic guitar/bass/ukulele fretboard solver.
+  - **Chew Spiral Array 3D Tonal Tension & `VoSA` Voice Separation**: Exact Chew (2000/2014) 3D pitch/chord/key helix coordinates (`Point3D`, Center of Effect, Cloud Diameter, Cloud Momentum, Tensile Strain) plus Chew & Wu contig-based polyphonic voice separation (`Soprano`/`Alto`/`Tenor`/`Bass`).
   - **Historical & Microtonal Tuning**: 12-TET, arbitrary EDO (`19-EDO`, `31-EDO`), Pythagorean, 5-Limit Just Intonation, quarter-comma meantone, Baroque well-temperaments (**Werckmeister III, Vallotti, Kirnberger III**), and **Scala `.scl` + `.kbm`** keyboard mappings.
-- **Hierarchical Score DOM & Multi-Format Notation I/O (`amadeus-score`, `amadeus-io`)**
+- **Hierarchical Score DOM & Multi-Format Notation / Telemetry I/O (`amadeus-score`, `amadeus-io`)**
   - Lossless `Score -> Part -> Measure -> Voice -> ScoreItem` tree with exact barline tie splitting (`Start`/`Continue`/`Stop`), dynamics, articulations, and chord grouping.
-  - Pure-Rust codecs for **Standard MIDI** (including **MPE microtonal MIDI** and `PS13s1`-spelled decoding), **MusicXML**, **Humdrum `**kern`**, **RomanText (`.rntxt`)**, **LilyPond (`.ly`)**, and **WAV (`.wav`)**.
+  - Pure-Rust codecs for **Standard MIDI** (including **MPE microtonal MIDI** and `PS13s1`-spelled decoding), **MIDI Tuning Standard (MTS)** Bulk Tuning Dump (`.syx`) / Single-Note Retune / MTS-ESP 128-note Hz tables, **OSC 1.0** binary packets, **MusicXML**, **Humdrum `**kern`**, **RomanText (`.rntxt`)**, **LilyPond (`.ly`)**, and **WAV (`.wav`)**.
 - **Zero-Asset Audio, Real-Time WebAudio & DAW Plugin (`amadeus-audio`, `amadeus-worklet`, `amadeus-plug`)**
   - **7 zero-asset studio patches** (Rhodes EP, Warm Grand Piano, Upright Bass, Tenor Sax, Muted Trumpet, Jazz Guitar, Vibraphone), 4 acoustic drum grooves (`Swing`, `Bossa`, `BoomBap`, `BalladBrushes`), stereo room reverb, plus optional SoundFont2 (`.sf2`) rendering via `rustysynth`.
   - **Zero-allocation C-ABI Rust→WASM `AudioWorklet`** (`amadeus-worklet`) for real-time 16-voice polyphonic microtonal playback in any browser without COOP/COEP headers.
-  - **Native CLAP & VST3 MIDI-FX Plugin** (`amadeus-plug`) via `nih-plug` with Voice-Led Triads, Rootless Jazz, Neo-Riemannian `P`/`L`/`R`, and Microtonal MPE output.
+  - **Native CLAP & VST3 MIDI-FX Plugin** (`amadeus-plug`) via `nih-plug` with Voice-Led Triads, Rootless Jazz, Neo-Riemannian `P`/`L`/`R`, Microtonal MPE, live MTS/MTS-ESP tuning table export, and `scripts/bundle-plugins.sh` packaging.
 
 ---
 
@@ -114,11 +115,21 @@ cargo run -p amadeus-cli -- figured-bass --key "C major" "C3: F3:6 G3:64 G3:53 C
 cargo run -p amadeus-cli -- pc-set 0 1 4 8
 cargo run -p amadeus-cli -- tone-row 10 5 0 11 9 6 1 3 7 8 2 4
 
-# Analyze any MIDI, MusicXML, Humdrum **kern, or RomanText file
+# Solve Fux 5th (Florid) species counterpoint above a cantus firmus
+cargo run -p amadeus-cli -- counterpoint --key "D dorian" --species fifth D4 F4 E4 D4 G4 F4 A4 G4 F4 E4 D4
+
+# Compute Chew Spiral Array 3D tonal tension across a chord progression
+cargo run -p amadeus-cli -- spiral-tension --key "C major" Cmaj7 Dm7 G7 F#7 Cmaj7
+
+# Export a 408-byte MTS Bulk Tuning Dump (.syx) for 5-Limit Just Intonation
+cargo run -p amadeus-cli -- export-mts --tuning ji5 --tonic C4 --out ji5.syx
+
+# Analyze any MIDI, MusicXML, Humdrum **kern, or RomanText file (or separate voices via VoSA)
 cargo run -p amadeus-cli -- analyze-file path/to/chorale.krn
+cargo run -p amadeus-cli -- separate-voices path/to/chorale.krn --max-voices 4
 ```
 
-### Python (`PyO3` / `maturin`)
+### Python (`PyO3` / `maturin`, v0.2 with Rayon Parallel Corpus Batch)
 
 ```bash
 maturin develop --manifest-path crates/amadeus-py/Cargo.toml --release
@@ -131,6 +142,8 @@ print(amadeus.voice_lead(["Dm7", "G7", "Cmaj7"], style="rootless"))
 print(amadeus.neo_riemannian_path("C", "Ab"))
 print(amadeus.spell_midi_notes([61, 64, 68, 72]))   # ['C#4', 'E4', 'G#4', 'B#4']
 print(amadeus.analyze_pcset([0, 4, 7]))              # Forte '3-11'
+print(amadeus.analyze_spiral_tension_chords(["Cmaj7", "Dm7", "G7", "F#7", "Cmaj7"], "C major"))
+print(amadeus.analyze_corpus_batch([("chords", "Cmaj7 Dm7 G7 Cmaj7"), ("chords", "Am Dm7 E7 Am")]))
 ```
 
 ### TypeScript / WebAssembly & Interactive Demos
@@ -151,8 +164,8 @@ Serve the repository over HTTP (e.g. `python3 -m http.server 8089`) and open:
 ### DAW Plugin (CLAP & VST3)
 
 ```bash
-cargo build --manifest-path crates/amadeus-plug/Cargo.toml --release
-cargo test  --manifest-path crates/amadeus-plug/Cargo.toml
+./scripts/bundle-plugins.sh
+cargo test --manifest-path crates/amadeus-plug/Cargo.toml
 ```
 
 ---

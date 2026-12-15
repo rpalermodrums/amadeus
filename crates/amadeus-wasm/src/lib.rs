@@ -5,23 +5,25 @@ use amadeus_audio::{
     render_timeline, render_timeline_sf2, scale_to_timeline, AuditionConfig, SynthPatch,
 };
 use amadeus_core::{
-    analyze_chord_in_key, analyze_notes_full, analyze_progression_full, analyze_voice_leading,
+    analyze_chord_in_key, analyze_notes_full, analyze_progression_full,
+    analyze_spiral_tension, analyze_spiral_tension_chords, analyze_voice_leading,
     apply_neo_riemannian, builtin_cantus_firmi, compare_tunings, detect_cadence, detect_chords,
     find_key, find_key_with_profile, neo_riemannian_shortest_path, parse_figured_bass_line,
-    realize_figured_bass, solve_species_counterpoint, spell_midi_notes, track_local_keys,
-    voice_lead_progression, Chord, CounterpointPosition, Dialect, EqualTemperament, FiveLimitJI,
-    Fretboard, Key, KeyProfile, Meter, NeoRiemannianOp, PCSet, Pitch, Ps13Config, Pythagorean,
-    QuarterCommaMeantone, Rational, RomanNumeral, Scale, SpeciesKind, SpelledEdo, SymbolStyle,
-    TimedEvent, Timeline, ToneRow, TuningSystem, VoiceLeadConfig, Voicing, VoicingStyle,
-    WellTemperament,
+    realize_figured_bass, separate_voices_vosa, solve_species_counterpoint, spell_midi_notes,
+    track_local_keys, voice_lead_progression, Chord, CounterpointPosition, Dialect,
+    EqualTemperament, FiveLimitJI, Fretboard, Key, KeyProfile, Meter, NeoRiemannianOp, PCSet,
+    Pitch, Ps13Config, Pythagorean, QuarterCommaMeantone, Rational, RomanNumeral, Scale,
+    SpeciesKind, SpelledEdo, SpellingPreference, SymbolStyle, TimedEvent, Timeline, ToneRow,
+    TuningSystem, VoiceLeadConfig, Voicing, VoicingStyle, WellTemperament,
 };
 use amadeus_io::{
     decode_kern, decode_kern_score, decode_midi_spelled, decode_musicxml, decode_musicxml_score,
     decode_romantext, encode_lilypond, encode_midi_bytes, encode_mpe_midi_bytes, encode_musicxml,
-    encode_musicxml_score, encode_romantext, encode_wav_bytes, MidiOptions, MpeOptions, NoteEvent,
+    encode_musicxml_score, encode_romantext, encode_wav_bytes, osc_tension_message, MidiOptions,
+    MpeOptions, MtsTuningTable, NoteEvent,
 };
 use amadeus_score::{Score, ScoreNote};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 #[derive(Serialize)]
@@ -449,6 +451,21 @@ pub fn cantus_firmi_js() -> Result<JsValue, JsValue> {
     serde_wasm_bindgen::to_value(&builtin_cantus_firmi()).map_err(to_js_err)
 }
 
+fn parse_species_str(species: &str) -> SpeciesKind {
+    match species.trim().to_ascii_lowercase().as_str() {
+        "fifth" | "florid" | "5" => SpeciesKind::Fifth,
+        "fourth" | "4" => SpeciesKind::Fourth,
+        "third" | "3" => SpeciesKind::Third,
+        "second" | "2" => SpeciesKind::Second,
+        _ => SpeciesKind::First,
+    }
+}
+
+fn rational_from_beats_f64(beats: f64) -> Rational {
+    let q = (beats * 4.0).round().max(1.0) as i64;
+    Rational::new(q, 4).unwrap_or(Rational::ONE)
+}
+
 #[wasm_bindgen(js_name = "solveCounterpoint")]
 pub fn solve_counterpoint_js(
     cantus_notes: Vec<String>,
@@ -464,13 +481,7 @@ pub fn solve_counterpoint_js(
         .collect::<Result<_, _>>()
         .map_err(to_js_err)?;
     let key: Key = key_str.parse().map_err(to_js_err)?;
-    let sp = if species.eq_ignore_ascii_case("fourth") || species == "4" {
-        SpeciesKind::Fourth
-    } else if species.eq_ignore_ascii_case("second") || species == "2" {
-        SpeciesKind::Second
-    } else {
-        SpeciesKind::First
-    };
+    let sp = parse_species_str(species);
     let pos = if position.eq_ignore_ascii_case("below") {
         CounterpointPosition::Below
     } else {
@@ -479,22 +490,41 @@ pub fn solve_counterpoint_js(
     let sol = solve_species_counterpoint(&cf, &key, sp, pos).map_err(to_js_err)?;
 
     let mut evs = Vec::new();
-    for step in &sol.steps {
-        let onset = Rational::from_int((step.bar_index as i64) * 2);
+    for (idx, step) in sol.steps.iter().enumerate() {
+        let bar_onset = Rational::from_int((step.bar_index as i64) * 2);
         let cf_p: Pitch = step.cantus.parse().map_err(to_js_err)?;
         evs.push(TimedEvent::new(
-            onset,
+            bar_onset,
             Rational::from_int(2),
             NoteEvent::new(cf_p, 82).with_voice(0),
         ));
-        if step.counterpoint.len() == 2 {
-            let p1: Pitch = step.counterpoint[0].parse().map_err(to_js_err)?;
-            let p2: Pitch = step.counterpoint[1].parse().map_err(to_js_err)?;
-            evs.push(TimedEvent::new(onset, Rational::ONE, NoteEvent::new(p1, 96).with_voice(1)));
-            evs.push(TimedEvent::new(onset + Rational::ONE, Rational::ONE, NoteEvent::new(p2, 92).with_voice(1)));
-        } else if let Some(p1_s) = step.counterpoint.first() {
-            let p1: Pitch = p1_s.parse().map_err(to_js_err)?;
-            evs.push(TimedEvent::new(onset, Rational::from_int(2), NoteEvent::new(p1, 96).with_voice(1)));
+        let mut cursor = bar_onset;
+        let n_notes = step.counterpoint.len().max(1);
+        for (k, p_s) in step.counterpoint.iter().enumerate() {
+            let p: Pitch = p_s.parse().map_err(to_js_err)?;
+            let dur_4 = step
+                .durations_beats
+                .get(k)
+                .copied()
+                .unwrap_or(4.0 / n_notes as f64);
+            let dur = rational_from_beats_f64(dur_4 * 0.5);
+            let tied_from_prev = matches!(sp, SpeciesKind::Fourth | SpeciesKind::Fifth)
+                && k == 0
+                && idx > 0
+                && sol.steps[idx - 1].counterpoint.last().map(String::as_str) == Some(p_s.as_str());
+            if tied_from_prev {
+                if let Some(prev_ev) = evs.iter_mut().rev().find(|e| e.value.voice_index == 1) {
+                    prev_ev.duration = prev_ev.duration + dur;
+                }
+            } else {
+                let vel = if k == 0 { 96 } else { 90 };
+                evs.push(TimedEvent::new(
+                    cursor,
+                    dur,
+                    NoteEvent::new(p, vel).with_voice(1),
+                ));
+            }
+            cursor = cursor + dur;
         }
     }
     let tl = Timeline::from_events(evs);
@@ -891,13 +921,7 @@ pub fn counterpoint_to_musicxml_js(
         .collect::<Result<_, _>>()
         .map_err(to_js_err)?;
     let key: Key = key_str.parse().map_err(to_js_err)?;
-    let sp = if species.eq_ignore_ascii_case("fourth") || species == "4" {
-        SpeciesKind::Fourth
-    } else if species.eq_ignore_ascii_case("second") || species == "2" {
-        SpeciesKind::Second
-    } else {
-        SpeciesKind::First
-    };
+    let sp = parse_species_str(species);
     let pos = if position.eq_ignore_ascii_case("below") {
         CounterpointPosition::Below
     } else {
@@ -914,37 +938,34 @@ pub fn counterpoint_to_musicxml_js(
             Rational::from_int(4),
             ScoreNote::new(cf_p, 84).with_part("P2").with_voice("1"),
         ));
-        if step.counterpoint.len() == 2 {
-            let p1: Pitch = step.counterpoint[0].parse().map_err(to_js_err)?;
-            let p2: Pitch = step.counterpoint[1].parse().map_err(to_js_err)?;
-            let tied_from_prev = sp == SpeciesKind::Fourth
+        let mut cursor = onset;
+        let n_notes = step.counterpoint.len().max(1);
+        for (k, p_s) in step.counterpoint.iter().enumerate() {
+            let p: Pitch = p_s.parse().map_err(to_js_err)?;
+            let dur_beats = step
+                .durations_beats
+                .get(k)
+                .copied()
+                .unwrap_or(4.0 / n_notes as f64);
+            let dur = rational_from_beats_f64(dur_beats);
+            let tied_from_prev = matches!(sp, SpeciesKind::Fourth | SpeciesKind::Fifth)
+                && k == 0
                 && idx > 0
-                && sol.steps[idx - 1].counterpoint.last().map(String::as_str)
-                    == Some(step.counterpoint[0].as_str());
+                && sol.steps[idx - 1].counterpoint.last().map(String::as_str) == Some(p_s.as_str());
             if tied_from_prev {
-                // Extend previous weak-beat note across the barline so Score::from_timeline emits exact Start/Stop ties!
                 if let Some(prev_ev) = evs.iter_mut().rev().find(|e| e.value.part_id == "P1") {
-                    prev_ev.duration = prev_ev.duration + Rational::from_int(2);
+                    prev_ev.duration = prev_ev.duration + dur;
                 }
             } else {
                 evs.push(TimedEvent::new(
-                    onset,
-                    Rational::from_int(2),
-                    ScoreNote::new(p1, 94).with_part("P1").with_voice("1"),
+                    cursor,
+                    dur,
+                    ScoreNote::new(p, if k == 0 { 94 } else { 90 })
+                        .with_part("P1")
+                        .with_voice("1"),
                 ));
             }
-            evs.push(TimedEvent::new(
-                onset + Rational::from_int(2),
-                Rational::from_int(2),
-                ScoreNote::new(p2, 90).with_part("P1").with_voice("1"),
-            ));
-        } else if let Some(p1_s) = step.counterpoint.first() {
-            let p1: Pitch = p1_s.parse().map_err(to_js_err)?;
-            evs.push(TimedEvent::new(
-                onset,
-                Rational::from_int(4),
-                ScoreNote::new(p1, 94).with_part("P1").with_voice("1"),
-            ));
+            cursor = cursor + dur;
         }
     }
 
@@ -1007,4 +1028,142 @@ pub fn parse_roman_with_dialect_js(
         pitch_classes: pcs.into_iter().map(|p| p.to_string()).collect(),
     };
     serde_wasm_bindgen::to_value(&out).map_err(to_js_err)
+}
+
+#[derive(Deserialize)]
+struct PitchEventInput {
+    onset: f64,
+    duration: f64,
+    pitch: String,
+}
+
+#[wasm_bindgen(js_name = "analyzeSpiralTensionChords")]
+pub fn analyze_spiral_tension_chords_js(
+    symbols: Vec<String>,
+    key_str: &str,
+) -> Result<JsValue, JsValue> {
+    let key: Key = key_str.parse().map_err(to_js_err)?;
+    let chords: Vec<Chord> = symbols
+        .iter()
+        .map(|s| s.parse::<Chord>())
+        .collect::<Result<_, _>>()
+        .map_err(to_js_err)?;
+    let report = analyze_spiral_tension_chords(&chords, &key);
+    serde_wasm_bindgen::to_value(&report).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "analyzeSpiralTensionNotes")]
+pub fn analyze_spiral_tension_notes_js(
+    events_json: &str,
+    key_str: &str,
+    window_beats: f64,
+) -> Result<JsValue, JsValue> {
+    let key: Key = key_str.parse().map_err(to_js_err)?;
+    let raw: Vec<PitchEventInput> = serde_json::from_str(events_json).map_err(to_js_err)?;
+    let mut evs = Vec::with_capacity(raw.len());
+    for item in raw {
+        let p: Pitch = item.pitch.parse().map_err(to_js_err)?;
+        let onset = Rational::new((item.onset * 16.0).round() as i64, 16).unwrap_or(Rational::ZERO);
+        let dur = Rational::new((item.duration * 16.0).round().max(1.0) as i64, 16)
+            .unwrap_or(Rational::ONE);
+        evs.push(TimedEvent::new(onset, dur, p));
+    }
+    let step = Rational::new((window_beats.max(0.25) * 4.0).round() as i64, 4)
+        .unwrap_or(Rational::from_int(4));
+    let report = analyze_spiral_tension(&Timeline::from_events(evs), &key, step);
+    serde_wasm_bindgen::to_value(&report).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "separateVoicesVosa")]
+pub fn separate_voices_vosa_js(
+    events_json: &str,
+    max_voices: Option<usize>,
+) -> Result<JsValue, JsValue> {
+    let raw: Vec<PitchEventInput> = serde_json::from_str(events_json).map_err(to_js_err)?;
+    let mut evs = Vec::with_capacity(raw.len());
+    for item in raw {
+        let p: Pitch = item.pitch.parse().map_err(to_js_err)?;
+        let onset = Rational::new((item.onset * 16.0).round() as i64, 16).unwrap_or(Rational::ZERO);
+        let dur = Rational::new((item.duration * 16.0).round().max(1.0) as i64, 16)
+            .unwrap_or(Rational::ONE);
+        evs.push(TimedEvent::new(onset, dur, p));
+    }
+    let res = separate_voices_vosa(&Timeline::from_events(evs), max_voices);
+    serde_wasm_bindgen::to_value(&res).map_err(to_js_err)
+}
+
+fn build_mts_table_for_id(tuning_id: &str, tonic_name: &str) -> Result<MtsTuningTable, JsValue> {
+    let tonic: Pitch = tonic_name.parse().map_err(to_js_err)?;
+    let pref = SpellingPreference::Neutral;
+    let table = match tuning_id.trim().to_ascii_lowercase().as_str() {
+        "ji5" | "5-limit" | "5limit" => MtsTuningTable::from_tuning(
+            format!("5-Limit JI ({tonic})"),
+            &FiveLimitJI::from_tonic(tonic, 440.0),
+            pref,
+        ),
+        "pythagorean" | "pyth" => MtsTuningTable::from_tuning(
+            "Pythagorean",
+            &Pythagorean::default(),
+            pref,
+        ),
+        "meantone" | "qc-meantone" => MtsTuningTable::from_tuning(
+            "QC Meantone",
+            &QuarterCommaMeantone::default(),
+            pref,
+        ),
+        "werckmeister" | "werckmeister-iii" => MtsTuningTable::from_tuning(
+            "Werckmeister III",
+            &WellTemperament::werckmeister_iii(440.0),
+            pref,
+        ),
+        "vallotti" => MtsTuningTable::from_tuning(
+            "Vallotti 1754",
+            &WellTemperament::vallotti(440.0),
+            pref,
+        ),
+        "kirnberger" | "kirnberger-iii" => MtsTuningTable::from_tuning(
+            "Kirnberger III",
+            &WellTemperament::kirnberger_iii(440.0),
+            pref,
+        ),
+        "edo19" | "19-edo" | "19edo" => MtsTuningTable::from_tuning(
+            "19-EDO",
+            &SpelledEdo::edo19(440.0),
+            pref,
+        ),
+        "edo31" | "31-edo" | "31edo" => MtsTuningTable::from_tuning(
+            "31-EDO",
+            &SpelledEdo::edo31(440.0),
+            pref,
+        ),
+        _ => MtsTuningTable::from_tuning("12-TET", &EqualTemperament::default(), pref),
+    };
+    Ok(table)
+}
+
+#[wasm_bindgen(js_name = "exportMtsSysex")]
+pub fn export_mts_sysex_js(
+    tuning_id: &str,
+    tonic_name: &str,
+    program: u8,
+) -> Result<Vec<u8>, JsValue> {
+    let table = build_mts_table_for_id(tuning_id, tonic_name)?.with_program(program);
+    Ok(table.to_bulk_dump_sysex())
+}
+
+#[wasm_bindgen(js_name = "exportMtsTable")]
+pub fn export_mts_table_js(tuning_id: &str, tonic_name: &str) -> Result<JsValue, JsValue> {
+    let table = build_mts_table_for_id(tuning_id, tonic_name)?;
+    serde_wasm_bindgen::to_value(&table).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "encodeOscTension")]
+pub fn encode_osc_tension_js(
+    tensile_strain: f32,
+    cloud_diameter: f32,
+    cloud_momentum: f32,
+) -> Result<Vec<u8>, JsValue> {
+    osc_tension_message(tensile_strain, cloud_diameter, cloud_momentum)
+        .encode()
+        .map_err(to_js_err)
 }

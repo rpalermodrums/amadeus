@@ -15,11 +15,13 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["Ryan Palermo <ryan@ryanpalermo.dev>"]
 repository = "https://github.com/rpalermodrums/amadeus"
+keywords = ["music-theory", "harmony", "counterpoint", "midi", "microtonal"]
+categories = ["multimedia::audio", "science", "algorithms"]
 description = "Algebraic, enharmonic-exact general music theory core with MIDI/notation/audio auditioning"
 
 [workspace.dependencies]

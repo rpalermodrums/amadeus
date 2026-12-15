@@ -5,26 +5,32 @@ use amadeus_audio::{
     render_scale, scale_to_timeline, AuditionConfig, SynthPatch,
 };
 use amadeus_core::{
-    analyze_chord_in_key as core_analyze_chord, analyze_voice_leading as core_analyze_vl,
-    compare_tunings as core_compare_tunings, detect_chords as core_detect_chords,
-    find_key as core_find_key, find_key_with_profile as core_find_key_with_profile,
+    analyze_chord_in_key as core_analyze_chord,
+    analyze_spiral_tension_chords as core_spiral_tension_chords,
+    analyze_voice_leading as core_analyze_vl, compare_tunings as core_compare_tunings,
+    detect_chords as core_detect_chords, find_key as core_find_key,
+    find_key_with_profile as core_find_key_with_profile,
     neo_riemannian_shortest_path as core_neo_riemannian_path, parse_figured_bass_line,
-    realize_figured_bass as core_realize_fb, solve_species_counterpoint as core_solve_cp,
-    spell_midi_notes as core_spell_midi, voice_lead_progression as core_voice_lead,
-    Chord as CoreChord, CounterpointPosition, Dialect, Fretboard, Interval as CoreInterval,
-    Key as CoreKey, KeyProfile, Meter, PCSet, Pitch as CorePitch, Ps13Config, Rational,
-    RomanNumeral, Scale as CoreScale, SpeciesKind, SymbolStyle, ToneRow, VoiceLeadConfig,
-    Voicing as CoreVoicing, VoicingStyle,
+    realize_figured_bass as core_realize_fb, separate_voices_vosa as core_separate_vosa,
+    solve_species_counterpoint as core_solve_cp, spell_midi_notes as core_spell_midi,
+    voice_lead_progression as core_voice_lead, Chord as CoreChord, CounterpointPosition, Dialect,
+    EqualTemperament, FiveLimitJI, Fretboard, Interval as CoreInterval, Key as CoreKey, KeyProfile,
+    Meter, PCSet, Pitch as CorePitch, Ps13Config, Pythagorean, QuarterCommaMeantone, Rational,
+    RomanNumeral, Scale as CoreScale, SpeciesKind, SpelledEdo, SpellingPreference, SymbolStyle,
+    TimedEvent, Timeline, ToneRow, VoiceLeadConfig, Voicing as CoreVoicing, VoicingStyle,
+    WellTemperament,
 };
 use amadeus_io::{
     decode_kern as core_decode_kern, decode_midi_spelled as core_decode_midi_spelled,
-    decode_musicxml_score, decode_romantext as core_decode_romantext, encode_lilypond,
-    encode_midi_bytes, encode_musicxml, encode_musicxml_score, encode_wav_bytes, MidiOptions,
+    decode_musicxml as core_decode_musicxml, decode_musicxml_score,
+    decode_romantext as core_decode_romantext, encode_lilypond, encode_midi_bytes, encode_musicxml,
+    encode_musicxml_score, encode_wav_bytes, MidiOptions, MtsTuningTable,
 };
 use amadeus_score::Score;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
+use rayon::prelude::*;
 
 fn to_py_err(e: impl std::fmt::Display) -> PyErr {
     PyValueError::new_err(e.to_string())
@@ -665,12 +671,12 @@ pub fn solve_species_counterpoint(
         .collect::<Result<_, _>>()
         .map_err(to_py_err)?;
     let key: CoreKey = key_str.parse().map_err(to_py_err)?;
-    let sp = if species.eq_ignore_ascii_case("fourth") || species == "4" {
-        SpeciesKind::Fourth
-    } else if species.eq_ignore_ascii_case("second") || species == "2" {
-        SpeciesKind::Second
-    } else {
-        SpeciesKind::First
+    let sp = match species.trim().to_ascii_lowercase().as_str() {
+        "fifth" | "florid" | "5" => SpeciesKind::Fifth,
+        "fourth" | "4" => SpeciesKind::Fourth,
+        "third" | "3" => SpeciesKind::Third,
+        "second" | "2" => SpeciesKind::Second,
+        _ => SpeciesKind::First,
     };
     let pos = if position.eq_ignore_ascii_case("below") {
         CounterpointPosition::Below
@@ -794,6 +800,274 @@ pub fn score_json_to_musicxml(score_json: &str) -> PyResult<String> {
     Ok(encode_musicxml_score(&score))
 }
 
+type SpiralWindowTuple = (String, f64, f64, f64, String);
+type SpiralTensionTuple = (f64, f64, f64, f64, Vec<SpiralWindowTuple>);
+type VoiceStreamTuple = (String, f64, Vec<TimedNoteTuple>);
+type CorpusItemResult = (usize, String, f64, usize, String);
+
+#[pyfunction]
+pub fn analyze_spiral_tension_chords(
+    symbols: Vec<String>,
+    key_str: &str,
+) -> PyResult<SpiralTensionTuple> {
+    let key: CoreKey = key_str.parse().map_err(to_py_err)?;
+    let chords: Vec<CoreChord> = symbols
+        .iter()
+        .map(|s| s.parse::<CoreChord>())
+        .collect::<Result<_, _>>()
+        .map_err(to_py_err)?;
+    let rep = core_spiral_tension_chords(&chords, &key);
+    let windows = rep
+        .windows
+        .into_iter()
+        .map(|w| {
+            (
+                w.label,
+                w.tensile_strain,
+                w.cloud_diameter,
+                w.cloud_momentum,
+                w.closest_key,
+            )
+        })
+        .collect();
+    Ok((
+        rep.mean_tensile_strain,
+        rep.max_tensile_strain,
+        rep.mean_cloud_diameter,
+        rep.mean_cloud_momentum,
+        windows,
+    ))
+}
+
+#[pyfunction]
+#[pyo3(signature = (notes, max_voices=None))]
+pub fn separate_voices_vosa(
+    notes: Vec<(f64, f64, String)>,
+    max_voices: Option<usize>,
+) -> PyResult<Vec<VoiceStreamTuple>> {
+    let mut evs = Vec::with_capacity(notes.len());
+    for (onset_f, dur_f, pitch_s) in notes {
+        let p: CorePitch = pitch_s.parse().map_err(to_py_err)?;
+        let onset = Rational::new((onset_f * 16.0).round() as i64, 16).unwrap_or(Rational::ZERO);
+        let dur = Rational::new((dur_f * 16.0).round().max(1.0) as i64, 16).unwrap_or(Rational::ONE);
+        evs.push(TimedEvent::new(onset, dur, p));
+    }
+    let res = core_separate_vosa(&Timeline::from_events(evs), max_voices);
+    Ok(res
+        .voices
+        .into_iter()
+        .map(|v| {
+            let vnotes = v
+                .notes
+                .into_iter()
+                .map(|n| (n.onset_beat, n.duration_beat, n.pitch))
+                .collect();
+            (v.label, v.mean_midi, vnotes)
+        })
+        .collect())
+}
+
+#[pyfunction]
+#[pyo3(signature = (tuning_id, tonic_name="C4", program=0))]
+pub fn export_mts_sysex<'py>(
+    py: Python<'py>,
+    tuning_id: &str,
+    tonic_name: &str,
+    program: u8,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let tonic: CorePitch = tonic_name.parse().map_err(to_py_err)?;
+    let pref = SpellingPreference::Neutral;
+    let table = match tuning_id.trim().to_ascii_lowercase().as_str() {
+        "ji5" | "5-limit" | "5limit" => MtsTuningTable::from_tuning(
+            format!("5-Limit JI ({tonic})"),
+            &FiveLimitJI::from_tonic(tonic, 440.0),
+            pref,
+        ),
+        "pythagorean" | "pyth" => {
+            MtsTuningTable::from_tuning("Pythagorean", &Pythagorean::default(), pref)
+        }
+        "meantone" | "qc-meantone" => {
+            MtsTuningTable::from_tuning("QC Meantone", &QuarterCommaMeantone::default(), pref)
+        }
+        "werckmeister" | "werckmeister-iii" => MtsTuningTable::from_tuning(
+            "Werckmeister III",
+            &WellTemperament::werckmeister_iii(440.0),
+            pref,
+        ),
+        "vallotti" => MtsTuningTable::from_tuning(
+            "Vallotti 1754",
+            &WellTemperament::vallotti(440.0),
+            pref,
+        ),
+        "kirnberger" | "kirnberger-iii" => MtsTuningTable::from_tuning(
+            "Kirnberger III",
+            &WellTemperament::kirnberger_iii(440.0),
+            pref,
+        ),
+        "edo19" | "19-edo" | "19edo" => {
+            MtsTuningTable::from_tuning("19-EDO", &SpelledEdo::edo19(440.0), pref)
+        }
+        "edo31" | "31-edo" | "31edo" => {
+            MtsTuningTable::from_tuning("31-EDO", &SpelledEdo::edo31(440.0), pref)
+        }
+        _ => MtsTuningTable::from_tuning("12-TET", &EqualTemperament::default(), pref),
+    }
+    .with_program(program);
+    Ok(PyBytes::new(py, &table.to_bulk_dump_sysex()))
+}
+
+/// Parallel Rayon batch corpus analyzer over `(format, payload)` pairs.
+///
+/// Supported formats: `"chords"` (whitespace-separated chord symbols), `"kern"` (Humdrum `**kern`),
+/// `"musicxml"` (MusicXML document), or `"romantext"` (RomanText `.rntxt`).
+/// Releases the Python GIL and processes all corpus items in parallel via `rayon`.
+#[pyfunction]
+pub fn analyze_corpus_batch(
+    py: Python<'_>,
+    items: Vec<(String, String)>,
+) -> PyResult<Vec<CorpusItemResult>> {
+    let results = py.allow_threads(|| {
+        items
+            .par_iter()
+            .enumerate()
+            .map(|(idx, (fmt, payload))| analyze_single_corpus_item(idx, fmt, payload))
+            .collect::<Vec<_>>()
+    });
+    Ok(results)
+}
+
+fn analyze_single_corpus_item(idx: usize, fmt: &str, payload: &str) -> CorpusItemResult {
+    match fmt.trim().to_ascii_lowercase().as_str() {
+        "chords" => {
+            let chords: Vec<CoreChord> = payload
+                .split_whitespace()
+                .filter_map(|tok| tok.parse::<CoreChord>().ok())
+                .collect();
+            if chords.is_empty() {
+                return (idx, "C major".into(), 0.0, 0, "{\"error\":\"no valid chords\"}".into());
+            }
+            let weighted: Vec<(CorePitch, f64)> = chords
+                .iter()
+                .flat_map(|c| c.pitch_classes().into_iter().map(|spc| (spc.in_octave(4), 1.0)))
+                .collect();
+            let key = core_find_key(&weighted)
+                .into_iter()
+                .next()
+                .map(|e| e.key)
+                .unwrap_or_else(|| CoreKey::major(amadeus_core::SpelledPitchClass::C));
+            let tension = core_spiral_tension_chords(&chords, &key);
+            let json = serde_json::to_string(&tension).unwrap_or_else(|_| "{}".into());
+            (
+                idx,
+                key.to_string(),
+                tension.mean_tensile_strain,
+                chords.len(),
+                json,
+            )
+        }
+        "kern" => match core_decode_kern(payload) {
+            Ok(dec) => {
+                let weighted: Vec<(CorePitch, f64)> = dec
+                    .timeline
+                    .events()
+                    .iter()
+                    .map(|e| (e.value.pitch, e.duration.to_f64().max(0.1)))
+                    .collect();
+                let key = core_find_key(&weighted)
+                    .into_iter()
+                    .next()
+                    .map(|e| e.key)
+                    .unwrap_or_else(|| CoreKey::major(amadeus_core::SpelledPitchClass::C));
+                let pitch_tl = Timeline::from_events(
+                    dec.timeline
+                        .events()
+                        .iter()
+                        .map(|e| TimedEvent::new(e.onset, e.duration, e.value.pitch))
+                        .collect(),
+                );
+                let tension = amadeus_core::analyze_spiral_tension(
+                    &pitch_tl,
+                    &key,
+                    Rational::from_int(4),
+                );
+                let json = serde_json::to_string(&tension).unwrap_or_else(|_| "{}".into());
+                (
+                    idx,
+                    key.to_string(),
+                    tension.mean_tensile_strain,
+                    dec.timeline.len(),
+                    json,
+                )
+            }
+            Err(e) => (idx, "error".into(), 0.0, 0, format!("{{\"error\":\"{e}\"}}")),
+        },
+        "musicxml" | "xml" => match core_decode_musicxml(payload) {
+            Ok(dec) => {
+                let weighted: Vec<(CorePitch, f64)> = dec
+                    .timeline
+                    .events()
+                    .iter()
+                    .map(|e| (e.value.pitch, e.duration.to_f64().max(0.1)))
+                    .collect();
+                let key = core_find_key(&weighted)
+                    .into_iter()
+                    .next()
+                    .map(|e| e.key)
+                    .unwrap_or_else(|| CoreKey::major(amadeus_core::SpelledPitchClass::C));
+                let pitch_tl = Timeline::from_events(
+                    dec.timeline
+                        .events()
+                        .iter()
+                        .map(|e| TimedEvent::new(e.onset, e.duration, e.value.pitch))
+                        .collect(),
+                );
+                let tension = amadeus_core::analyze_spiral_tension(
+                    &pitch_tl,
+                    &key,
+                    Rational::from_int(4),
+                );
+                let json = serde_json::to_string(&tension).unwrap_or_else(|_| "{}".into());
+                (
+                    idx,
+                    key.to_string(),
+                    tension.mean_tensile_strain,
+                    dec.timeline.len(),
+                    json,
+                )
+            }
+            Err(e) => (idx, "error".into(), 0.0, 0, format!("{{\"error\":\"{e}\"}}")),
+        },
+        "romantext" | "rntxt" => match core_decode_romantext(payload) {
+            Ok(rt) => {
+                let chords: Vec<CoreChord> =
+                    rt.timeline.events().iter().map(|e| e.value.clone()).collect();
+                let key: CoreKey = rt
+                    .spans
+                    .first()
+                    .and_then(|s| s.key.parse().ok())
+                    .unwrap_or_else(|| CoreKey::major(amadeus_core::SpelledPitchClass::C));
+                let tension = core_spiral_tension_chords(&chords, &key);
+                let json = serde_json::to_string(&tension).unwrap_or_else(|_| "{}".into());
+                (
+                    idx,
+                    key.to_string(),
+                    tension.mean_tensile_strain,
+                    chords.len(),
+                    json,
+                )
+            }
+            Err(e) => (idx, "error".into(), 0.0, 0, format!("{{\"error\":\"{e}\"}}")),
+        },
+        other => (
+            idx,
+            "error".into(),
+            0.0,
+            0,
+            format!("{{\"error\":\"unsupported corpus format: {other}\"}}"),
+        ),
+    }
+}
+
 /// Register all `amadeus` classes and functions onto any PyO3 module (reusable by `barry-py`!).
 pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyInterval>()?;
@@ -824,6 +1098,10 @@ pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(parse_roman_with_dialect, m)?)?;
     m.add_function(wrap_pyfunction!(musicxml_to_score_json, m)?)?;
     m.add_function(wrap_pyfunction!(score_json_to_musicxml, m)?)?;
+    m.add_function(wrap_pyfunction!(analyze_spiral_tension_chords, m)?)?;
+    m.add_function(wrap_pyfunction!(separate_voices_vosa, m)?)?;
+    m.add_function(wrap_pyfunction!(export_mts_sysex, m)?)?;
+    m.add_function(wrap_pyfunction!(analyze_corpus_batch, m)?)?;
     Ok(())
 }
 

@@ -377,8 +377,12 @@ pub enum SpeciesKind {
     First,
     /// 2:1 Two half-notes against each cantus firmus whole note (with stepwise passing tones!)
     Second,
+    /// 4:1 Four quarter-notes against each cantus firmus whole note (passing/neighbor tones & nota cambiata)
+    Third,
     /// 4th Species syncopated counterpoint with prepared suspensions (`7-6`, `4-3`, `9-8` above; `2-3` below)
     Fourth,
+    /// 5th Species Florid counterpoint combining 1st–4th species with suspensions and rhythmic variety
+    Fifth,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -391,8 +395,11 @@ pub enum CounterpointPosition {
 pub struct CounterpointStep {
     pub bar_index: usize,
     pub cantus: String,
-    /// 1 pitch for 1st Species; 2 pitches `[downbeat, weak_beat]` for 2nd Species.
+    /// Counterpoint pitches in this bar (`1` for 1st, `2` for 2nd/4th, `4` for 3rd, `1..=4` for 5th Florid).
     pub counterpoint: Vec<String>,
+    /// Beat duration of each counterpoint note in this bar (sums to `4.0` beats in 4/4).
+    #[serde(default)]
+    pub durations_beats: Vec<f64>,
     pub harmonic_intervals: Vec<String>,
     pub motion_from_prev: String,
     pub weak_beat_role: Option<String>,
@@ -535,6 +542,9 @@ pub fn solve_species_counterpoint(
 
     if species == SpeciesKind::Fourth {
         return solve_fourth_species(cantus, key, position);
+    }
+    if species == SpeciesKind::Fifth {
+        return solve_fifth_species(cantus, key, position);
     }
 
     let cf_min = cantus.iter().map(|p| p.semitones()).min().unwrap();
@@ -762,6 +772,7 @@ pub fn solve_species_counterpoint(
         };
 
         let mut cp_notes = vec![cp.to_string()];
+        let mut durations_beats = vec![4.0_f64];
         let mut h_ivs = vec![harmonic_interval_name(harm1).to_string()];
         let mut weak_role = None;
 
@@ -774,7 +785,7 @@ pub fn solve_species_counterpoint(
                 let hi = cp.semitones().max(next_cp.semitones());
                 pool.iter()
                     .copied()
-                    .find(|p| p.semitones() > lo && p.semitones() < hi && key.scale().pitch_classes().iter().any(|s| s.chroma() == p.chroma()))
+                    .find(|p| p.semitones() > lo && p.semitones() < hi && (scale_chroma_mask & (1u16 << p.chroma())) != 0)
             } else {
                 None
             };
@@ -796,7 +807,7 @@ pub fn solve_species_counterpoint(
                             && p.semitones() != cp.semitones()
                             && p.semitones() != next_cp.semitones()
                             && (p.semitones() - cp.semitones()).abs() <= 7
-                            && key.scale().pitch_classes().iter().any(|s| s.chroma() == p.chroma())
+                            && (scale_chroma_mask & (1u16 << p.chroma())) != 0
                     })
                     .min_by_key(|p| (p.semitones() - target_mid).abs())
                     .unwrap_or(cp);
@@ -804,7 +815,34 @@ pub fn solve_species_counterpoint(
             };
             let harm2 = (weak_p.semitones() - cf.semitones()).abs();
             cp_notes.push(weak_p.to_string());
+            durations_beats = vec![2.0, 2.0];
             h_ivs.push(harmonic_interval_name(harm2).to_string());
+            weak_role = Some(role_lbl.to_string());
+        } else if species == SpeciesKind::Third && i + 1 < n {
+            let next_cp = skeleton[i + 1];
+            let allow_lt = i + 2 == n;
+            let (q2, q3, q4, role_lbl) = solve_third_species_bar(
+                cp,
+                next_cp,
+                cf,
+                position,
+                &pool,
+                scale_chroma_mask,
+                allow_lt,
+            );
+            cp_notes = vec![
+                cp.to_string(),
+                q2.to_string(),
+                q3.to_string(),
+                q4.to_string(),
+            ];
+            durations_beats = vec![1.0, 1.0, 1.0, 1.0];
+            h_ivs = vec![
+                harmonic_interval_name((cp.semitones() - cf.semitones()).abs()).to_string(),
+                harmonic_interval_name((q2.semitones() - cf.semitones()).abs()).to_string(),
+                harmonic_interval_name((q3.semitones() - cf.semitones()).abs()).to_string(),
+                harmonic_interval_name((q4.semitones() - cf.semitones()).abs()).to_string(),
+            ];
             weak_role = Some(role_lbl.to_string());
         }
 
@@ -812,6 +850,7 @@ pub fn solve_species_counterpoint(
             bar_index: i,
             cantus: cf.to_string(),
             counterpoint: cp_notes,
+            durations_beats,
             harmonic_intervals: h_ivs,
             motion_from_prev: motion,
             weak_beat_role: weak_role,
@@ -1241,10 +1280,17 @@ fn solve_fourth_species(
             )
         };
 
+        let durations_beats = if cp_notes.len() == 1 {
+            vec![4.0]
+        } else {
+            vec![2.0, 2.0]
+        };
+
         steps.push(CounterpointStep {
             bar_index: i,
             cantus: cf.to_string(),
             counterpoint: cp_notes,
+            durations_beats,
             harmonic_intervals: h_ivs,
             motion_from_prev: motion,
             weak_beat_role: weak_role,
@@ -1265,6 +1311,395 @@ fn solve_fourth_species(
         oblique_count,
         similar_count,
         parallel_5ths_8ves,
+        rule_summary,
+    })
+}
+
+/// Solve the 3 interior quarter-notes `(q2, q3, q4)` of a Fux 3rd-species 4:1 bar bridging
+/// `downbeat` to `next_downbeat` over cantus `cf`.
+///
+/// Honors stepwise passing tones, neighbor tones, Fux *nota cambiata* (`cons -> step-down -> leap-3rd-down -> step-up`),
+/// and smooth stepwise approach into `next_downbeat`.
+fn solve_third_species_bar(
+    downbeat: Pitch,
+    next_downbeat: Pitch,
+    cf: Pitch,
+    position: CounterpointPosition,
+    pool: &[Pitch],
+    scale_chroma_mask: u16,
+    allow_leading_tone: bool,
+) -> (Pitch, Pitch, Pitch, &'static str) {
+    // Filter pool to legal diatonic pitches (plus raised leading tone on penultimate bar) that do not cross cf
+    let bar_pool: Vec<Pitch> = pool
+        .iter()
+        .copied()
+        .filter(|&p| {
+            let in_scale = (scale_chroma_mask & (1u16 << p.chroma())) != 0;
+            if !in_scale && !allow_leading_tone {
+                return false;
+            }
+            let diff = match position {
+                CounterpointPosition::Above => p.semitones() - cf.semitones(),
+                CounterpointPosition::Below => cf.semitones() - p.semitones(),
+            };
+            (0..=19).contains(&diff)
+        })
+        .collect();
+
+    let Some(start_idx) = bar_pool.iter().position(|p| p.semitones() == downbeat.semitones()) else {
+        return (downbeat, downbeat, downbeat, "Repeated Tone");
+    };
+    let end_idx = bar_pool
+        .iter()
+        .position(|p| p.semitones() == next_downbeat.semitones());
+
+    let is_cons = |p: Pitch| -> bool {
+        let d = (p.semitones() - cf.semitones()).abs();
+        is_consonant_semi(d)
+    };
+
+    // 1. Check for exact 4-step diatonic scalar passing run directly into next_downbeat
+    if let Some(ei) = end_idx {
+        let step_delta = ei as isize - start_idx as isize;
+        if step_delta == 4 {
+            return (
+                bar_pool[start_idx + 1],
+                bar_pool[start_idx + 2],
+                bar_pool[start_idx + 3],
+                "Scalar Passing Run (Asc)",
+            );
+        } else if step_delta == -4 {
+            return (
+                bar_pool[start_idx - 1],
+                bar_pool[start_idx - 2],
+                bar_pool[start_idx - 3],
+                "Scalar Passing Run (Desc)",
+            );
+        }
+    }
+
+    // 2. Check for classic Fux Nota Cambiata: [i, i-1, i-3, i-2] when i-3 is consonant and leads smoothly to next_downbeat
+    if start_idx >= 3 {
+        let q2 = bar_pool[start_idx - 1];
+        let q3 = bar_pool[start_idx - 3];
+        let q4 = bar_pool[start_idx - 2];
+        let to_next = (next_downbeat.semitones() - q4.semitones()).abs();
+        if !is_cons(q2) && is_cons(q3) && matches!(to_next, 1..=4) {
+            return (q2, q3, q4, "Nota Cambiata");
+        }
+    }
+
+    // 3. Constrained exact search over local diatonic neighborhood (±5 scale degrees around downbeat)
+    let lo_i = start_idx.saturating_sub(5);
+    let hi_i = (start_idx + 5).min(bar_pool.len().saturating_sub(1));
+    let mut best_cost = f64::INFINITY;
+    let mut best_triple: Option<(Pitch, Pitch, Pitch, &'static str)> = None;
+
+    for i2 in lo_i..=hi_i {
+        if i2 == start_idx {
+            continue;
+        }
+        let d12 = i2 as isize - start_idx as isize;
+        let q2 = bar_pool[i2];
+        let c2 = is_cons(q2);
+        // Dissonance on beat 2 MUST be approached by diatonic step
+        if !c2 && d12.abs() != 1 {
+            continue;
+        }
+        if d12.abs() > 4 {
+            continue;
+        }
+
+        for i3 in lo_i..=hi_i {
+            if i3 == i2 {
+                continue;
+            }
+            let d23 = i3 as isize - i2 as isize;
+            let q3 = bar_pool[i3];
+            let c3 = is_cons(q3);
+            if !c2 && d23.abs() != 1 {
+                continue; // beat 2 dissonance must leave by step (passing or neighbor)
+            }
+            if !(c3 || d12.abs() == 1 && d23 == d12) {
+                continue; // beat 3 prefers consonance; allow dissonance only as continuing passing tone
+            }
+            if d23.abs() > 4 {
+                continue;
+            }
+
+            for (i4, &q4) in bar_pool.iter().enumerate().take(hi_i + 1).skip(lo_i) {
+                if i4 == i3 {
+                    continue;
+                }
+                let d34 = i4 as isize - i3 as isize;
+                if q4.semitones() == next_downbeat.semitones() {
+                    continue; // avoid flat anticipation repeat across barline
+                }
+                let c4 = is_cons(q4);
+                if !c3 && d34 != d23 {
+                    continue;
+                }
+                let to_next = (next_downbeat.semitones() - q4.semitones()).abs();
+                if !c4 && (d34.abs() != 1 || !(1..=2).contains(&to_next)) {
+                    continue; // beat 4 dissonance must be a stepwise passing/neighbor tone into next downbeat
+                }
+                if d34.abs() > 4 {
+                    continue;
+                }
+
+                // Cost favors smooth stepwise motion, consonant beat 3, stepwise approach into next_downbeat,
+                // and avoids two consecutive leaps in the same direction.
+                let mut cost = 0.0_f64;
+                cost += if d12.abs() == 1 { 0.0 } else { (d12.abs() as f64) * 1.4 };
+                cost += if d23.abs() == 1 { 0.0 } else { (d23.abs() as f64) * 1.4 };
+                cost += if d34.abs() == 1 { 0.0 } else { (d34.abs() as f64) * 1.4 };
+                cost += match to_next {
+                    1 | 2 => 0.0,
+                    3 | 4 => 1.8,
+                    5..=7 => 3.5,
+                    _ => 9.0,
+                };
+                if !c3 {
+                    cost += 2.2;
+                }
+                // Penalize two consecutive leaps in same direction
+                if d12.abs() > 1 && d23.abs() > 1 && d12.signum() == d23.signum() {
+                    cost += 8.0;
+                }
+                if d23.abs() > 1 && d34.abs() > 1 && d23.signum() == d34.signum() {
+                    cost += 8.0;
+                }
+                // Reward stepwise passing motion across beat 2 or beat 4
+                let role = if !c2 && d12.signum() == d23.signum() {
+                    cost -= 0.8;
+                    "Passing Quarter Motion"
+                } else if !c2 && d12.signum() == -d23.signum() {
+                    cost -= 0.4;
+                    "Neighbor-Tone Diminution"
+                } else if !c4 {
+                    cost -= 0.6;
+                    "Stepwise Leading Quarter"
+                } else {
+                    "Consonant Arpeggiation"
+                };
+
+                if cost < best_cost {
+                    best_cost = cost;
+                    best_triple = Some((q2, q3, q4, role));
+                }
+            }
+        }
+    }
+
+    best_triple.unwrap_or_else(|| {
+        let q2 = bar_pool.get(start_idx + 1).copied().unwrap_or(downbeat);
+        let q3 = downbeat;
+        let q4 = bar_pool
+            .get(start_idx.saturating_sub(1))
+            .copied()
+            .unwrap_or(downbeat);
+        (q2, q3, q4, "Stepwise Turn")
+    })
+}
+
+/// Fux 5th Species (Florid Counterpoint) solver combining 1st, 2nd, 3rd, and 4th species.
+///
+/// Anchors on the 4th-species suspension backbone (preserving authentic `7-6`/`4-3`/`9-8`/`2-3`
+/// syncopations and zero parallel 5ths/8ves), then enriches non-suspension and resolution bars with
+/// 3rd-species quarter-note diminutions, ornamented suspension resolutions (`2 + 1 + 1`), and
+/// singing rhythmic variety.
+fn solve_fifth_species(
+    cantus: &[Pitch],
+    key: &Key,
+    position: CounterpointPosition,
+) -> Result<CounterpointSolution, TheoryError> {
+    let base4 = solve_fourth_species(cantus, key, position)?;
+    let n = cantus.len();
+    let cf_min = cantus.iter().map(|p| p.semitones()).min().unwrap();
+    let cf_max = cantus.iter().map(|p| p.semitones()).max().unwrap();
+    let (low_lim, high_lim) = match position {
+        CounterpointPosition::Above => (cf_min, cf_max + 19),
+        CounterpointPosition::Below => (cf_min - 19, cf_max),
+    };
+    let mut pool = diatonic_pool_for_key(key, low_lim, high_lim);
+    let leading_spc = key.tonic.transpose(-Interval::MINOR_2);
+    let oct_lo = low_lim.div_euclid(12) - 2;
+    let oct_hi = high_lim.div_euclid(12);
+    for oct in oct_lo..=oct_hi {
+        let lp = leading_spc.in_octave(oct);
+        if lp.semitones() >= low_lim
+            && lp.semitones() <= high_lim
+            && !pool.iter().any(|x| x.semitones() == lp.semitones())
+        {
+            pool.push(lp);
+        }
+    }
+    pool.sort();
+    let scale_pcs = key.scale().pitch_classes();
+    let mut scale_chroma_mask: u16 = 0;
+    for s in &scale_pcs {
+        scale_chroma_mask |= 1u16 << s.chroma();
+    }
+
+    let mut steps = Vec::with_capacity(n);
+    let mut susp_count = 0usize;
+    let mut quarter_bars = 0usize;
+
+    for (i, &cf) in cantus.iter().enumerate() {
+        let st = &base4.steps[i];
+        let is_last = i + 1 == n;
+        let is_penult = i + 2 == n;
+
+        if is_last {
+            steps.push(st.clone());
+            continue;
+        }
+
+        let is_susp = st
+            .weak_beat_role
+            .as_deref()
+            .is_some_and(|r| r.starts_with("Suspension"));
+        let next_down: Pitch = base4.steps[i + 1].counterpoint[0]
+            .parse()
+            .unwrap_or(cf);
+        let cur_down: Pitch = st.counterpoint[0].parse().unwrap_or(cf);
+        let cur_weak: Pitch = st
+            .counterpoint
+            .get(1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(cur_down);
+
+        if is_susp {
+            susp_count += 1;
+            // Keep clean suspension on odd bars; ornament resolution with a stepwise passing quarter
+            // (`[half, quarter, quarter]`) when bridging cleanly to next_down!
+            let gap = next_down.semitones() - cur_weak.semitones();
+            let passing = if !is_penult && matches!(gap.abs(), 3 | 4) {
+                let lo = cur_weak.semitones().min(next_down.semitones());
+                let hi = cur_weak.semitones().max(next_down.semitones());
+                pool.iter().copied().find(|p| {
+                    p.semitones() > lo
+                        && p.semitones() < hi
+                        && (scale_chroma_mask & (1u16 << p.chroma())) != 0
+                })
+            } else {
+                None
+            };
+            if let Some(pt) = passing {
+                quarter_bars += 1;
+                steps.push(CounterpointStep {
+                    bar_index: i,
+                    cantus: st.cantus.clone(),
+                    counterpoint: vec![cur_down.to_string(), cur_weak.to_string(), pt.to_string()],
+                    durations_beats: vec![2.0, 1.0, 1.0],
+                    harmonic_intervals: vec![
+                        harmonic_interval_name((cur_down.semitones() - cf.semitones()).abs())
+                            .to_string(),
+                        harmonic_interval_name((cur_weak.semitones() - cf.semitones()).abs())
+                            .to_string(),
+                        harmonic_interval_name((pt.semitones() - cf.semitones()).abs()).to_string(),
+                    ],
+                    motion_from_prev: st.motion_from_prev.clone(),
+                    weak_beat_role: Some(format!(
+                        "Florid {} + Passing Quarter",
+                        st.weak_beat_role.as_deref().unwrap_or("Suspension")
+                    )),
+                });
+            } else {
+                steps.push(st.clone());
+            }
+        } else if i > 0 && !is_penult && (i % 2 == 1 || quarter_bars == 0) {
+            // Alternate flowing 3rd-species quarter-note diminutions into non-suspension bars
+            let (q2, q3, q4, role) = solve_third_species_bar(
+                cur_down,
+                next_down,
+                cf,
+                position,
+                &pool,
+                scale_chroma_mask,
+                false,
+            );
+            quarter_bars += 1;
+            steps.push(CounterpointStep {
+                bar_index: i,
+                cantus: st.cantus.clone(),
+                counterpoint: vec![
+                    cur_down.to_string(),
+                    q2.to_string(),
+                    q3.to_string(),
+                    q4.to_string(),
+                ],
+                durations_beats: vec![1.0, 1.0, 1.0, 1.0],
+                harmonic_intervals: vec![
+                    harmonic_interval_name((cur_down.semitones() - cf.semitones()).abs())
+                        .to_string(),
+                    harmonic_interval_name((q2.semitones() - cf.semitones()).abs()).to_string(),
+                    harmonic_interval_name((q3.semitones() - cf.semitones()).abs()).to_string(),
+                    harmonic_interval_name((q4.semitones() - cf.semitones()).abs()).to_string(),
+                ],
+                motion_from_prev: st.motion_from_prev.clone(),
+                weak_beat_role: Some(format!("Florid {role}")),
+            });
+        } else {
+            // Mix 2nd-species half-note motion (or half + 2 quarters on penultimate cadence!)
+            let gap = next_down.semitones() - cur_weak.semitones();
+            if matches!(gap.abs(), 3 | 4) {
+                let lo = cur_weak.semitones().min(next_down.semitones());
+                let hi = cur_weak.semitones().max(next_down.semitones());
+                if let Some(pt) = pool.iter().copied().find(|p| {
+                    p.semitones() > lo
+                        && p.semitones() < hi
+                        && ((scale_chroma_mask & (1u16 << p.chroma())) != 0 || is_penult)
+                }) {
+                    quarter_bars += 1;
+                    steps.push(CounterpointStep {
+                        bar_index: i,
+                        cantus: st.cantus.clone(),
+                        counterpoint: vec![
+                            cur_down.to_string(),
+                            cur_weak.to_string(),
+                            pt.to_string(),
+                        ],
+                        durations_beats: vec![2.0, 1.0, 1.0],
+                        harmonic_intervals: vec![
+                            harmonic_interval_name((cur_down.semitones() - cf.semitones()).abs())
+                                .to_string(),
+                            harmonic_interval_name((cur_weak.semitones() - cf.semitones()).abs())
+                                .to_string(),
+                            harmonic_interval_name((pt.semitones() - cf.semitones()).abs())
+                                .to_string(),
+                        ],
+                        motion_from_prev: st.motion_from_prev.clone(),
+                        weak_beat_role: Some("Florid Half + Quarter Passing".into()),
+                    });
+                    continue;
+                }
+            }
+            steps.push(st.clone());
+        }
+    }
+
+    let rule_summary = format!(
+        "Fifth (Florid) Species ({:?}) in {} · {} suspensions, {} quarter-diminution bars · {} contrary, {} oblique, {} similar · {} parallel 5ths/8ves",
+        position,
+        key,
+        susp_count,
+        quarter_bars,
+        base4.contrary_count,
+        base4.oblique_count,
+        base4.similar_count,
+        base4.parallel_5ths_8ves
+    );
+
+    Ok(CounterpointSolution {
+        key: key.to_string(),
+        species: SpeciesKind::Fifth,
+        position,
+        steps,
+        contrary_count: base4.contrary_count,
+        oblique_count: base4.oblique_count,
+        similar_count: base4.similar_count,
+        parallel_5ths_8ves: base4.parallel_5ths_8ves,
         rule_summary,
     })
 }
@@ -1333,5 +1768,28 @@ mod tests {
 
         let sol4_below = solve_species_counterpoint(&cf, &key, SpeciesKind::Fourth, CounterpointPosition::Below).unwrap();
         assert_eq!(sol4_below.parallel_5ths_8ves, 0);
+
+        // 3rd Species (4:1 quarters)
+        let sol3 = solve_species_counterpoint(&cf, &key, SpeciesKind::Third, CounterpointPosition::Above).unwrap();
+        assert_eq!(sol3.steps.len(), cf.len());
+        assert_eq!(sol3.parallel_5ths_8ves, 0, "Fux 3rd species must have 0 parallel 5ths/8ves");
+        for step in &sol3.steps[..cf.len() - 1] {
+            assert_eq!(step.counterpoint.len(), 4, "3rd species emits 4 quarter notes per interior bar");
+            assert_eq!(step.durations_beats, vec![1.0, 1.0, 1.0, 1.0]);
+        }
+        assert_eq!(sol3.steps.last().unwrap().counterpoint.len(), 1);
+        assert_eq!(sol3.steps.last().unwrap().durations_beats, vec![4.0]);
+
+        // 5th Species (Florid counterpoint combining suspensions + rhythmic variety)
+        let sol5 = solve_species_counterpoint(&cf, &key, SpeciesKind::Fifth, CounterpointPosition::Above).unwrap();
+        assert_eq!(sol5.steps.len(), cf.len());
+        assert_eq!(sol5.parallel_5ths_8ves, 0, "Fux 5th species must have 0 parallel 5ths/8ves");
+        for step in &sol5.steps {
+            let sum: f64 = step.durations_beats.iter().sum();
+            assert!((sum - 4.0).abs() < 1e-6, "each bar must sum to 4.0 beats, got {sum}");
+        }
+        let has_rhythmic_variety = sol5.steps.iter().any(|s| s.counterpoint.len() >= 3)
+            && sol5.steps.iter().any(|s| s.counterpoint.len() == 2);
+        assert!(has_rhythmic_variety, "5th species must mix half-note suspensions and quarter diminutions");
     }
 }

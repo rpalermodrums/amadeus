@@ -3,6 +3,10 @@ name = "amadeus-wasm"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "WebAssembly bindings for amadeus (music theory, MIDI/notation, and PCM audio synthesis)"
 
 [lib]
@@ -15,6 +19,7 @@ amadeus-io.workspace = true
 amadeus-audio = { path = "../amadeus-audio", default-features = false, features = ["sf2"] }
 js-sys.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 serde-wasm-bindgen.workspace = true
 wasm-bindgen.workspace = true
 

@@ -19,6 +19,13 @@
 - [x] `amadeus-py`: PyO3 (`abi3-py311`) + Maturin + complete `.pyi` stubs
 - [x] `amadeus-wasm` & `packages/amadeus-ts`: `wasm-bindgen` + TypeScript SDK + Web Audio / AudioWorklet demos (`index.html`, `lab.html`)
 
+## Horizon 2 (`v0.2.0`) — Studio, DAW & Ecosystem Craft
+- [x] Fux 3rd (4:1 quarters & *nota cambiata*) & 5th (Florid) Species Counterpoint (`amadeus-core`, `amadeus-wasm`, `amadeus-py`, `amadeus-cli`, `lab.html`)
+- [x] Chew Spiral Array 3D Tonal Tension (`spiral_array.rs`: Center of Effect, Cloud Diameter, Cloud Momentum, Tensile Strain + live SVG chart in `lab.html`)
+- [x] Chew & Wu `VoSA` Contig-Based Polyphonic Voice Separation (`voice_sep.rs` + live inspector in `lab.html`)
+- [x] MIDI Tuning Standard (MTS) Bulk Tuning Dump / Single-Note Retune / MTS-ESP 128-note Hz tables (`mts.rs`, `.syx` download in `lab.html`, live plugin export in `amadeus-plug`) + OSC 1.0 binary encoder/decoder (`osc.rs`)
+- [x] Lockstep `v0.2.0` release metadata across all crates/packages, `rayon` parallel `analyze_corpus_batch` in `amadeus-py`, and `scripts/bundle-plugins.sh` CLAP/VST3 packager
+
 ## Phases 3–5 — `barry` Tandem Engine & Cross-Repo Verification
 - [x] `barry-core` Harmonic & Melodic engines, Viterbi harmonizer, TasteCritic soloist, interactive Jam/Radio studio, `barry-plug` CLAP/VST3, `barry-py`, `barry-wasm` & `packages/barry-ts`
 - [x] Cross-repo lockstep CI (`.github/workflows/ci.yml`) & end-to-end verification

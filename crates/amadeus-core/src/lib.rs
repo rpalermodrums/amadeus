@@ -18,7 +18,9 @@ pub mod rhythm;
 pub mod scales;
 pub mod score_analysis;
 pub mod spelling;
+pub mod spiral_array;
 pub mod tuning;
+pub mod voice_sep;
 pub mod voicing;
 
 pub use chords::{
@@ -54,10 +56,20 @@ pub use score_analysis::{
     NeoRiemannianPath, NonChordToneKind, ScoreChordSpan, ScoreHarmonyReport, TriadNode,
 };
 pub use spelling::{spell_midi_notes, spell_timeline, Ps13Config};
+pub use spiral_array::{
+    analyze_spiral_tension, analyze_spiral_tension_chords, center_of_effect, closest_spiral_key,
+    cloud_diameter, spiral_chord_center, spiral_key_center, spiral_major_triad_center,
+    spiral_minor_triad_center, spiral_pitch_point, tensile_strain, Point3D, SpiralTensionReport,
+    SpiralWindowMetrics,
+};
 pub use tuning::{
     compare_tunings, EqualTemperament, FiveLimitJI, Pythagorean, QuarterCommaMeantone, ScalaKeymap,
     ScalaMappedTuning, ScalaTuning, SpelledEdo, TuningComparisonRow, TuningPitchMetric,
     TuningSystem, WellTemperament, WellTemperamentKind,
+};
+pub use voice_sep::{
+    separate_pitch_events_vosa, separate_voices_vosa, SeparatedNote, VoiceSeparationResult,
+    VoiceStream,
 };
 pub use voicing::{
     analyze_voice_leading, apply_neo_riemannian, LowIntervalProfile, LowIntervalViolation,

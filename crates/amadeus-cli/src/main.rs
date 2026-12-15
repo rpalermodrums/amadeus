@@ -5,15 +5,18 @@ use amadeus_audio::{
     AuditionConfig, SynthPatch,
 };
 use amadeus_core::{
-    analyze_chord_in_key, analyze_notes_full, analyze_progression_full, detect_cadence,
-    detect_chords, find_key, neo_riemannian_shortest_path, parse_figured_bass_line,
-    realize_figured_bass, spell_midi_notes, voice_lead_progression, Chord, EqualTemperament,
-    Fretboard, Key, Meter, PCSet, Pitch, Ps13Config, Rational, Scale, SymbolStyle, TimedEvent,
-    Timeline, ToneRow, VoiceLeadConfig, Voicing, VoicingStyle,
+    analyze_chord_in_key, analyze_notes_full, analyze_progression_full,
+    analyze_spiral_tension_chords, detect_cadence, detect_chords, find_key,
+    neo_riemannian_shortest_path, parse_figured_bass_line, realize_figured_bass,
+    separate_voices_vosa, solve_species_counterpoint, spell_midi_notes, voice_lead_progression,
+    Chord, CounterpointPosition, EqualTemperament, FiveLimitJI, Fretboard, Key, Meter, PCSet,
+    Pitch, Ps13Config, Pythagorean, QuarterCommaMeantone, Rational, Scale, SpeciesKind,
+    SpelledEdo, SpellingPreference, SymbolStyle, TimedEvent, Timeline, ToneRow, VoiceLeadConfig,
+    Voicing, VoicingStyle, WellTemperament,
 };
 use amadeus_io::{
     decode_kern, decode_midi_spelled, decode_musicxml, decode_romantext, encode_lilypond,
-    encode_midi_bytes, encode_musicxml, write_wav_file, MidiOptions, NoteEvent,
+    encode_midi_bytes, encode_musicxml, write_wav_file, MidiOptions, MtsTuningTable, NoteEvent,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -261,6 +264,41 @@ enum Command {
     Spell {
         #[arg(required = true)]
         midis: Vec<u8>,
+    },
+    /// Solve Fux 1st, 2nd, 3rd, 4th, or 5th (Florid) species counterpoint above or below a cantus firmus
+    Counterpoint {
+        #[arg(long)]
+        key: String,
+        #[arg(long, default_value = "fifth")]
+        species: String,
+        #[arg(long, default_value = "above")]
+        position: String,
+        #[arg(required = true)]
+        cantus: Vec<String>,
+    },
+    /// Compute Chew Spiral Array 3D tonal tension (Tensile Strain, Cloud Diameter, Cloud Momentum)
+    SpiralTension {
+        #[arg(long)]
+        key: String,
+        #[arg(required = true)]
+        symbols: Vec<String>,
+    },
+    /// Separate a polyphonic MIDI, MusicXML, or **kern file into Soprano/Alto/Tenor/Bass streams via VoSA
+    SeparateVoices {
+        file: PathBuf,
+        #[arg(long, default_value_t = 4)]
+        max_voices: usize,
+    },
+    /// Export a 408-byte MIDI Tuning Standard (MTS) Bulk Tuning Dump (.syx) from any tuning system
+    ExportMts {
+        #[arg(long, default_value = "ji5")]
+        tuning: String,
+        #[arg(long, default_value = "C4")]
+        tonic: String,
+        #[arg(long, default_value_t = 0)]
+        program: u8,
+        #[arg(long)]
+        out: PathBuf,
     },
 }
 
@@ -669,6 +707,162 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let spelled = spell_midi_notes(&notes, &Ps13Config::default())?;
             let names: Vec<String> = spelled.into_iter().map(|p| p.to_string()).collect();
             println!("{}", names.join(" "));
+        }
+        Command::Counterpoint {
+            key,
+            species,
+            position,
+            cantus,
+        } => {
+            let k: Key = key.parse()?;
+            let cf: Vec<Pitch> = cantus
+                .iter()
+                .map(|s| s.parse())
+                .collect::<Result<_, _>>()?;
+            let sp = match species.trim().to_ascii_lowercase().as_str() {
+                "fifth" | "florid" | "5" => SpeciesKind::Fifth,
+                "fourth" | "4" => SpeciesKind::Fourth,
+                "third" | "3" => SpeciesKind::Third,
+                "second" | "2" => SpeciesKind::Second,
+                _ => SpeciesKind::First,
+            };
+            let pos = if position.eq_ignore_ascii_case("below") {
+                CounterpointPosition::Below
+            } else {
+                CounterpointPosition::Above
+            };
+            let sol = solve_species_counterpoint(&cf, &k, sp, pos)?;
+            println!("{}", sol.rule_summary);
+            for st in &sol.steps {
+                println!(
+                    "  Bar {:>2} | CF={:<4} | CP=[{}] | IVs=[{}] | {}",
+                    st.bar_index + 1,
+                    st.cantus,
+                    st.counterpoint.join(" "),
+                    st.harmonic_intervals.join(" "),
+                    st.weak_beat_role.as_deref().unwrap_or(&st.motion_from_prev),
+                );
+            }
+        }
+        Command::SpiralTension { key, symbols } => {
+            let k: Key = key.parse()?;
+            let chords: Vec<Chord> = symbols
+                .iter()
+                .map(|s| s.parse())
+                .collect::<Result<_, _>>()?;
+            let rep = analyze_spiral_tension_chords(&chords, &k);
+            println!(
+                "Spiral Array Tension in {} | mean strain={:.3} (max={:.3}) | mean diam={:.3} | mean mom={:.3}",
+                rep.key,
+                rep.mean_tensile_strain,
+                rep.max_tensile_strain,
+                rep.mean_cloud_diameter,
+                rep.mean_cloud_momentum
+            );
+            for w in &rep.windows {
+                println!(
+                    "  {:>2}. {:<10} | strain={:.3} | diam={:.3} | mom={:.3} | nearest={}",
+                    w.index + 1,
+                    w.label,
+                    w.tensile_strain,
+                    w.cloud_diameter,
+                    w.cloud_momentum,
+                    w.closest_key
+                );
+            }
+        }
+        Command::SeparateVoices { file, max_voices } => {
+            let ext = file
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let note_tl = match ext.as_str() {
+                "mid" | "midi" => {
+                    let bytes = std::fs::read(&file)?;
+                    decode_midi_spelled(&bytes)?.1
+                }
+                "krn" | "kern" => {
+                    let text = std::fs::read_to_string(&file)?;
+                    decode_kern(&text)?.timeline
+                }
+                _ => {
+                    let text = std::fs::read_to_string(&file)?;
+                    decode_musicxml(&text)?.timeline
+                }
+            };
+            let pitch_tl = Timeline::from_events(
+                note_tl
+                    .events()
+                    .iter()
+                    .map(|e| TimedEvent::new(e.onset, e.duration, e.value.pitch))
+                    .collect(),
+            );
+            let res = separate_voices_vosa(&pitch_tl, Some(max_voices));
+            println!(
+                "VoSA separated {} voices across {} contigs:",
+                res.voice_count, res.contig_count
+            );
+            for v in &res.voices {
+                let sample: Vec<&str> = v.notes.iter().take(12).map(|n| n.pitch.as_str()).collect();
+                println!(
+                    "  {:<8} ({:>3} notes, mean MIDI {:>5.1}): {}",
+                    v.label,
+                    v.notes.len(),
+                    v.mean_midi,
+                    sample.join(" ")
+                );
+            }
+        }
+        Command::ExportMts {
+            tuning,
+            tonic,
+            program,
+            out,
+        } => {
+            let tonic_p: Pitch = tonic.parse()?;
+            let pref = SpellingPreference::Neutral;
+            let table = match tuning.trim().to_ascii_lowercase().as_str() {
+                "ji5" | "5-limit" => MtsTuningTable::from_tuning(
+                    format!("5-Limit JI ({tonic_p})"),
+                    &FiveLimitJI::from_tonic(tonic_p, 440.0),
+                    pref,
+                ),
+                "pythagorean" => {
+                    MtsTuningTable::from_tuning("Pythagorean", &Pythagorean::default(), pref)
+                }
+                "meantone" => {
+                    MtsTuningTable::from_tuning("QC Meantone", &QuarterCommaMeantone::default(), pref)
+                }
+                "werckmeister" => MtsTuningTable::from_tuning(
+                    "Werckmeister III",
+                    &WellTemperament::werckmeister_iii(440.0),
+                    pref,
+                ),
+                "vallotti" => MtsTuningTable::from_tuning(
+                    "Vallotti 1754",
+                    &WellTemperament::vallotti(440.0),
+                    pref,
+                ),
+                "kirnberger" => MtsTuningTable::from_tuning(
+                    "Kirnberger III",
+                    &WellTemperament::kirnberger_iii(440.0),
+                    pref,
+                ),
+                "edo19" => MtsTuningTable::from_tuning("19-EDO", &SpelledEdo::edo19(440.0), pref),
+                "edo31" => MtsTuningTable::from_tuning("31-EDO", &SpelledEdo::edo31(440.0), pref),
+                _ => MtsTuningTable::from_tuning("12-TET", &EqualTemperament::default(), pref),
+            }
+            .with_program(program);
+            let syx = table.to_bulk_dump_sysex();
+            std::fs::write(&out, &syx)?;
+            println!(
+                "Wrote MTS Bulk Tuning Dump ({} bytes, program {}): {} ({})",
+                syx.len(),
+                table.program,
+                out.display(),
+                table.name
+            );
         }
     }
     Ok(())

@@ -10,8 +10,9 @@ use std::sync::Arc;
 use amadeus_core::{
     apply_neo_riemannian, Chord, ChordQuality, EqualTemperament, FiveLimitJI, Key,
     NeoRiemannianOp, Pitch, QuarterCommaMeantone, SpelledEdo, SpelledPitchClass,
-    SpellingPreference, TuningSystem,
+    SpellingPreference, TuningSystem, WellTemperament,
 };
+use amadeus_io::MtsTuningTable;
 use nih_plug::prelude::*;
 
 #[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +77,10 @@ pub enum TuningChoice {
     FiveLimitJi,
     #[name = "QC Meantone"]
     QuarterCommaMeantone,
+    #[name = "Werckmeister III"]
+    WerckmeisterIII,
+    #[name = "Vallotti"]
+    Vallotti,
     #[name = "19-EDO"]
     Edo19,
     #[name = "31-EDO"]
@@ -443,9 +448,69 @@ impl AmadeusPlug {
             TuningChoice::TwelveTet => EqualTemperament::default().freq_hz(pitch),
             TuningChoice::FiveLimitJi => FiveLimitJI::from_tonic(tonic_pitch, 440.0).freq_hz(pitch),
             TuningChoice::QuarterCommaMeantone => QuarterCommaMeantone::default().freq_hz(pitch),
+            TuningChoice::WerckmeisterIII => WellTemperament::werckmeister_iii(440.0).freq_hz(pitch),
+            TuningChoice::Vallotti => WellTemperament::vallotti(440.0).freq_hz(pitch),
             TuningChoice::Edo19 => SpelledEdo::edo19(440.0).freq_hz(pitch),
             TuningChoice::Edo31 => SpelledEdo::edo31(440.0).freq_hz(pitch),
         }
+    }
+
+    /// Build a live 128-note MTS / MTS-ESP tuning table for the requested tuning & key.
+    pub fn build_mts_tuning_table(choice: TuningChoice, key: Key) -> MtsTuningTable {
+        let tonic_pitch = key.tonic.in_octave(4);
+        let pref = if key.signature_fifths() < 0 {
+            SpellingPreference::Flat
+        } else {
+            SpellingPreference::Sharp
+        };
+        match choice {
+            TuningChoice::TwelveTet => {
+                MtsTuningTable::from_tuning("12-TET", &EqualTemperament::default(), pref)
+            }
+            TuningChoice::FiveLimitJi => MtsTuningTable::from_tuning(
+                format!("5-Limit JI {}", key.tonic),
+                &FiveLimitJI::from_tonic(tonic_pitch, 440.0),
+                pref,
+            ),
+            TuningChoice::QuarterCommaMeantone => MtsTuningTable::from_tuning(
+                "QC Meantone",
+                &QuarterCommaMeantone::default(),
+                pref,
+            ),
+            TuningChoice::WerckmeisterIII => MtsTuningTable::from_tuning(
+                "Werckmeister III",
+                &WellTemperament::werckmeister_iii(440.0),
+                pref,
+            ),
+            TuningChoice::Vallotti => MtsTuningTable::from_tuning(
+                "Vallotti 1754",
+                &WellTemperament::vallotti(440.0),
+                pref,
+            ),
+            TuningChoice::Edo19 => {
+                MtsTuningTable::from_tuning("19-EDO", &SpelledEdo::edo19(440.0), pref)
+            }
+            TuningChoice::Edo31 => {
+                MtsTuningTable::from_tuning("31-EDO", &SpelledEdo::edo31(440.0), pref)
+            }
+        }
+    }
+
+    /// Export a 128-note MTS-ESP frequency table (`[f64; 128]`) for the plugin's active tuning & key.
+    pub fn export_mts_esp_hz_table(&self) -> [f64; 128] {
+        let key = Key::major(self.params.key_tonic.value().spc());
+        let table = Self::build_mts_tuning_table(self.params.tuning.value(), key);
+        let mut arr = [440.0_f64; 128];
+        for (dst, &hz) in arr.iter_mut().zip(table.freqs_hz.iter()) {
+            *dst = hz;
+        }
+        arr
+    }
+
+    /// Export a standard 408-byte MTS Bulk Tuning Dump SysEx (`.syx`) for the plugin's active tuning.
+    pub fn export_mts_bulk_sysex(&self) -> Vec<u8> {
+        let key = Key::major(self.params.key_tonic.value().spc());
+        Self::build_mts_tuning_table(self.params.tuning.value(), key).to_bulk_dump_sysex()
     }
 }
 
@@ -755,5 +820,23 @@ mod tests {
             &mut |e| out.push(e),
         );
         assert!(matches!(out[0], NoteEvent::NoteOff { channel: 1, note: 64, .. }));
+    }
+
+    #[test]
+    fn live_mts_esp_table_and_bulk_sysex_export() {
+        let plug = AmadeusPlug::default();
+        // Default plugin tuning is 5-Limit JI anchored on C4 -> exact 5:4 major third C4:E4
+        let hz = plug.export_mts_esp_hz_table();
+        assert!((hz[64] / hz[60] - 1.25).abs() < 1e-6);
+        let syx = plug.export_mts_bulk_sysex();
+        assert_eq!(syx.len(), amadeus_io::MTS_BULK_DUMP_LEN);
+
+        let et_table = AmadeusPlug::build_mts_tuning_table(TuningChoice::TwelveTet, c_major());
+        assert!((et_table.freqs_hz[69] - 440.0).abs() < 1e-6);
+
+        let ji_table = AmadeusPlug::build_mts_tuning_table(TuningChoice::FiveLimitJi, c_major());
+        assert!((ji_table.cents_vs_12tet[64] - (-13.686)).abs() < 0.1);
+        let decoded = MtsTuningTable::from_bulk_dump_sysex(&ji_table.to_bulk_dump_sysex()).unwrap();
+        assert_eq!(decoded.freqs_hz.len(), 128);
     }
 }

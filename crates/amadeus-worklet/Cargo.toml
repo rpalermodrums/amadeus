@@ -1,8 +1,12 @@
 [package]
 name = "amadeus-worklet"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
+authors = ["Ryan Palermo <ryan@ryanpalermo.dev>"]
+repository = "https://github.com/rpalermodrums/amadeus"
+keywords = ["music-theory", "audioworklet", "wasm", "synth", "microtonal"]
+categories = ["multimedia::audio", "wasm"]
 description = "Zero-allocation C-ABI Rust->WASM real-time polyphonic AudioWorklet synth (Rhodes EP + Warm Piano + Microtonal Hz)"
 
 [lib]

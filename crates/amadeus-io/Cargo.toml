@@ -3,7 +3,11 @@ name = "amadeus-io"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Pure-Rust MIDI and WAV codecs for amadeus (WASM-safe)"
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Pure-Rust MIDI/MPE/MTS, OSC 1.0, MusicXML, **kern, RomanText, LilyPond, and WAV codecs for amadeus (WASM-safe)"
 
 [dependencies]
 amadeus-core.workspace = true

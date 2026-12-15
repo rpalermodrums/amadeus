@@ -3,6 +3,10 @@ name = "amadeus-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Pure-Rust algebraic music theory core (WASM-safe, zero OS/FFI dependencies)"
 
 [dependencies]

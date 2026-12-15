@@ -3,7 +3,11 @@ name = "amadeus-audio"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Pure-Rust zero-asset Rhodes/piano audition synth, optional SF2, and cross-platform playback"
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Pure-Rust zero-asset 7-patch studio synth, drums, room reverb, optional SF2, and cross-platform playback"
 
 [features]
 default = ["playback"]
