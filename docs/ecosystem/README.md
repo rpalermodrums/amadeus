@@ -1,7 +1,7 @@
 # The Musical Ecosystem: Architecture & Tool Suite Reference (`v1.0` / `v0.5` Edition)
 
 > [!NOTE]
-> **In brief.** This guide documents our seven-part musical software ecosystem — **`AURAL`**, **`pocket`** (+ **`Chalk`**), **`pocket-apps`** (over **`Clasp`**), **`amadeus` (`v1.0.0` GA)**, **`barry` (`v1.0.0` GA)**, **`kiln` (`v0.5.0`)**, and **`dsp-lab` (Waves 1–7 Complete)** — explaining what each project owns, what it deliberately refuses to do, and how all seven compose cleanly across open audio, MIDI 1.0/2.0, notation, sample-kit, and preset formats (**246 MCP tools** and **26 Rust crates** total) with zero cross-repo code entanglement or copyleft leaks.
+> **In brief.** This guide documents our seven-part musical software ecosystem — **`AURAL`**, **`pocket`** (+ **`Chalk`** & **Ecosystem Adoption v1**), **`pocket-apps`** (over **`Clasp`**), **`amadeus` (`v1.0.0` GA)**, **`barry` (`v1.0.0` GA)**, **`kiln` (`v0.5.0`)**, and **`dsp-lab` (Waves 1–7 Complete)** — explaining what each project owns, what it deliberately refuses to do, and how all seven compose cleanly across open audio, MIDI 1.0/2.0, notation, sample-kit, and preset formats (**252 MCP tools** and **26 Rust crates** total) with zero cross-repo code entanglement or copyleft leaks.
 
 ---
 
@@ -12,7 +12,7 @@ Modern music software usually collapses everything into one opaque monolith: aud
 Our musical ecosystem takes the opposite approach. It decomposes musical computing into **seven focused, composable layers** spanning two complementary hemispheres connected by open, content-addressed or standard interchange artifacts:
 
 1. **Hemisphere A — Recording Evidence, Transcription, Provenance & Studio Workbenches (`AURAL` → `pocket` + `Chalk` → `Clasp` → `pocket-apps`)**
-   Treats recorded audio bytes, multi-clock coordinates, multi-stem score hypotheses (`Chalk`), and human listening verdicts as immutable, auditable evidence. Everything is non-destructive, Draft 2020-12 schema-validated, and exposed identically to Python scripts, CLI users, AI agents (`pocket-mcp`, **215 tools**), and zero-build local browser workbenches (`pocket-apps` v2 over `pocket clasp`).
+   Treats recorded audio bytes, multi-clock coordinates, multi-stem score hypotheses (`Chalk`), physical transition/grid/ALS/delivery audits, and human listening verdicts as immutable, auditable evidence. Everything is non-destructive, Draft 2020-12 schema-validated, and exposed identically to Python scripts, CLI users, AI agents (`pocket-mcp`, **221 tools**), and zero-build local browser workbenches (`pocket-apps` v2 over `pocket clasp`).
 2. **Hemisphere B — Algebraic Music Theory, Jazz Doctrine, Physical Sound Design & Real-Time DSP (`amadeus v1.0.0` → `barry v1.0.0`, `kiln v0.5.0`, `dsp-lab Waves 1–7`)**
    Clean-room, permissively licensed (`MIT` / `Apache-2.0`) engines built from mathematical and physical first principles: exact $SL_2(\mathbb{Z})$ pitch lattices across a 4-century corpus (`amadeus`), formally proved Barry Harris $Q_4$ harmonic geometry + WebRTC collaborative jamming (`barry`), 11 zero-sample physical/waveguide/modal/formant instruments with CMA-ES target matching and native Rust CLAP/VST3 plugins (`kiln`), and allocation-free C++20/Rust real-time synthesis, 8×8 FDN FX, Kaiser sinc/phase-vocoder DSP, and "glass-box" qualification gates `E3`–`E9` verified to `< 1e-7` cross-language sample parity (`dsp-lab`).
 
@@ -42,8 +42,8 @@ flowchart TB
     end
 
     subgraph HemA["Hemisphere A · Recording Evidence, Chalk, Clasp & Local Studio Workbenches"]
-        AU["Layer 1 · AURAL (pocket.aural/v1)\nPortable SQLite Recording Evidence\nSHA-256 Identity · [start_frame, end_frame)\n4 Basis Kinds · 30+ Providers"]
-        PK["Layer 2 · Pocket v0.5.0.dev0 (AGPL-3.0 + Apache-2.0)\n156 Strict Capabilities · 215 MCP Tools\nPeek · Chalk · Thread · Stitch · Baste · Pipette\nWeave · Whisker · Shuttle · Harmony · Stems"]
+        AU["Layer 1 · AURAL (pocket.aural/v1)\nPortable SQLite Recording Evidence\nSHA-256 Identity · [start_frame, end_frame)\n4 Basis Kinds · 35+ Providers"]
+        PK["Layer 2 · Pocket v0.5.0.dev0 (AGPL-3.0 + Apache-2.0)\n161 Strict Capabilities · 221 MCP Tools\nPeek · Chalk · Thread · Stitch · Baste · Pipette\nWeave · Whisker · Shuttle · Harmony · Stems"]
         CL["Layer 3 · Clasp (pocket.clasp/v1 · Shipped on main)\n127.0.0.1 Zero-Dep Draft 2020-12 Gateway\nCSRF + CSP + Path Guards + HTTP 206 + Audit"]
         PA["Layer 4 · Pocket-Apps v2 (MIT · Zero-Build ES Modules)\naural-lens v2 · harmony-bench · stem-bench v2\npad-kit v2 · explorer · audio-check"]
         AU -->|"Immutable editions & Chalk clocks"| PK
@@ -65,13 +65,13 @@ flowchart TB
 
 | Project | Version & Role | Languages & Targets | Scale & Surface | License |
 | :--- | :--- | :--- | :--- | :--- |
-| **[AURAL](https://github.com/rpalermodrums/pocket/blob/main/docs/aural.md)** | `pocket.aural/v1` · Layer 1 portable SQLite recording evidence backbone | Python (`numpy`, `scipy`, `soundfile`, `sqlite3`) | 5 SQLite tables, 18+ evidence layers, 3 build profiles (`musical`, `signal`, `dj_prep`), **30+ providers** | `AGPL-3.0-only AND Apache-2.0` |
-| **[Pocket](https://github.com/rpalermodrums/pocket/blob/main/README.md)** | `v0.5.0.dev0` · Layer 2 composable toolkit for recordings, **Chalk** transcription, MIDI, Live 12 & crates | Python `>=3.11`, CLI (`pocket`), stdio MCP (`pocket-mcp`), Clasp HTTP (`pocket clasp`), Max for Live (`.amxd`) | **156 strict capabilities**, **215 MCP tools**, **9 signature named tools** (incl. `Chalk`) + `Clasp` on `main` | `AGPL-3.0-only AND Apache-2.0` *(user music exempt)* |
-| **[Pocket-Apps](https://github.com/rpalermodrums/pocket-apps/blob/main/README.md)** *(+ Clasp)* | `v0.2` · Layer 4 zero-build local studio workbenches over Layer 3 `Clasp` | Vanilla HTML5, CSS3 (`pocket-ui.css`), ES Modules, multi-lane 2D `<canvas>`, Web Audio FFT & choke pads | **6 micro-apps** (`aural-lens` v2, `harmony-bench`, `stem-bench` v2, `pad-kit` v2, `explorer`, `audio-check`) | `MIT` |
+| **[AURAL](../../../pocket/docs/aural.md)** | `pocket.aural/v1` · Layer 1 portable SQLite recording evidence backbone | Python (`numpy`, `scipy`, `soundfile`, `sqlite3`) | 5 SQLite tables, 18+ evidence layers, 3 build profiles (`musical`, `signal`, `dj_prep`), **35+ providers** | `AGPL-3.0-only AND Apache-2.0` |
+| **[Pocket](../../../pocket/README.md)** | `v0.5.0.dev0` · Layer 2 composable toolkit for recordings, **Chalk** transcription, MIDI, Live 12 & crates | Python `>=3.11`, CLI (`pocket`), stdio MCP (`pocket-mcp`), Clasp HTTP (`pocket clasp`), Max for Live (`.amxd`) | **161 strict capabilities** (**23 domains**), **221 MCP tools**, **9 signature named tools** (`Chalk`, `Clasp` & Live 12/delivery gates all on `main`) | `AGPL-3.0-only AND Apache-2.0` *(user music exempt)* |
+| **[Pocket-Apps](../../../pocket-apps/README.md)** *(+ Clasp)* | `v0.2` · Layer 4 zero-build local studio workbenches over Layer 3 `Clasp` | Vanilla HTML5, CSS3 (`pocket-ui.css`), ES Modules, multi-lane 2D `<canvas>`, Web Audio FFT & choke pads | **6 micro-apps** (`aural-lens` v2, `harmony-bench`, `stem-bench` v2, `pad-kit` v2, `explorer`, `audio-check`) | `MIT` |
 | **[Amadeus](../../README.md)** | **`v1.0.0` GA** · Algebraic music theory, 4-century corpus, Score v2, xenharmonics, ML & MCP | Rust (`#![forbid(unsafe_code)]`), PyO3 (`amadeus-music`), WASM/TS, `49.8 KB` 6-Bus `AudioWorklet` v2, 60fps GUI CLAP/VST3 + `MTS-ESP` | **13 Rust crates**, **105 tests** + 8 `proptest` fuzz suites, **10 MCP tools**, 32-work corpus, 2 web studios | `MIT OR Apache-2.0` |
-| **[Barry](https://github.com/rpalermodrums/barry/blob/main/README.md)** | **`v1.0.0` GA** · Barry Harris $Q_4$ jazz superset, WebRTC Jam Room, 4-Century Monograph & Tauri | Rust (`barry -> amadeus`), PyO3 (`barry-harmony`), WASM/TS, `@barry-jazz/strudel`, 60fps GUI CLAP/VST3, Tauri v2 | **7 Rust crates** (**37** core modules, `70` tests + 9 fuzz suites), **10 MCP tools**, **12 Offline-PWA studios** | `MIT OR Apache-2.0` |
-| **[Kiln](https://github.com/rpalermodrums/kiln/blob/main/README.md)** | **`v0.5.0`** · Zero-sample physical/waveguide/modal/formant sound-design lab, optimizer & plugins | Python (`numpy`, `scipy`, `soundfile`), zero-dep **Rust CLAP 1.2.2 / VST3 3.7** (`kiln-synth`), 48 kHz `AudioWorklet`, Vital/Serum 2/SFZ v2 | **11 synthesis engines**, 5-stem ensemble critic, CMA-ES `kiln match`, `kiln translate`, **11 MCP tools**, `kiln serve` | `MIT` *(GPL `pedalboard` isolated to optional `[vst]`)* |
-| **[DSP-Lab](https://github.com/rpalermodrums/dsp-lab/blob/main/README.md)** | **Waves 1–7 Complete** · Polyglot real-time C++20/Rust audio engine & Pocket `E3`–`E9` fixture | C++20 (SIMD NEON/SSE2, CoreAudio, JUCE 8), Rust (`dsp-core`, `dsp-rt` `cpal`, `dsp-ffi`, `dsp-wasm`), Python, SAB Worklet & Clasp Bench | Twin C++20 & Rust cores (`< 1e-7` parity, `0` RT allocs), 8×8 FDN FX, 16-zone sampler, Kaiser sinc/pvoc, BS.1770-4, Gates `E3`–`E9` | Clean-room workspace *(zero-dep cores)* |
+| **[Barry](../../../barry/README.md)** | **`v1.0.0` GA** · Barry Harris $Q_4$ jazz superset, WebRTC Jam Room, 4-Century Monograph & Tauri | Rust (`barry -> amadeus`), PyO3 (`barry-harmony`), WASM/TS, `@barry-jazz/strudel`, 60fps GUI CLAP/VST3, Tauri v2 | **7 Rust crates** (**37** core modules, `70` tests + 9 fuzz suites), **10 MCP tools**, **12 Offline-PWA studios** | `MIT OR Apache-2.0` |
+| **[Kiln](../../../kiln/README.md)** | **`v0.5.0`** · Zero-sample physical/waveguide/modal/formant sound-design lab, optimizer & plugins | Python (`numpy`, `scipy`, `soundfile`), zero-dep **Rust CLAP 1.2.2 / VST3 3.7** (`kiln-synth`), 48 kHz `AudioWorklet`, Vital/Serum 2/SFZ v2 | **11 synthesis engines**, 5-stem ensemble critic, CMA-ES `kiln match`, `kiln translate`, **11 MCP tools**, `kiln serve` | `MIT` *(GPL `pedalboard` isolated to optional `[vst]`)* |
+| **[DSP-Lab](../../../../dsp-lab/README.md)** | **Waves 1–7 Complete** · Polyglot real-time C++20/Rust audio engine & Pocket `E3`–`E9` fixture | C++20 (SIMD NEON/SSE2, CoreAudio, JUCE 8), Rust (`dsp-core`, `dsp-rt` `cpal`, `dsp-ffi`, `dsp-wasm`), Python, SAB Worklet & Clasp Bench | Twin C++20 & Rust cores (`< 1e-7` parity, `0` RT allocs), 8×8 FDN FX, 16-zone sampler, Kaiser sinc/pvoc, BS.1770-4, Gates `E3`–`E9` | Clean-room workspace *(zero-dep cores)* |
 
 ---
 
@@ -79,33 +79,33 @@ flowchart TB
 
 ### 3.1 AURAL (`pocket.aural/v1`) — Portable Recording Evidence Backbone
 
-> **Location:** [aural.md](https://github.com/rpalermodrums/pocket/blob/main/docs/aural.md) · [aural-format.md](https://github.com/rpalermodrums/pocket/blob/main/docs/aural-format.md) · [aural-analysis.md](https://github.com/rpalermodrums/pocket/blob/main/docs/aural-analysis.md)
+> **Location:** [aural.md](../../../pocket/docs/aural.md) · [aural-format.md](../../../pocket/docs/aural-format.md) · [aural-analysis.md](../../../pocket/docs/aural-analysis.md)
 
 An `.aural` file is a single, self-contained **SQLite database** (`PRAGMA application_id = 1096110657`) pinned permanently to one audio file's complete **SHA-256 byte hash**, native sample rate, channel count, and total integer frame count. All temporal spans are half-open integer frame intervals `[start_frame, end_frame)` — eliminating floating-point drift across tools.
 
 - **Five SQLite Tables:** `meta` (source SHA-256, SR, frames, parent lineage, vocabulary v1), `layers` (`signal.window`, `rhythm.grid`, `harmony.chord`, etc.), `coverage` (explicit `[start_frame, end_frame)` unions so unanalyzed spans are never mistaken for silence), `documents` (embedded Peek crops, `pocket.aural-score/v1` polyphonic scores, Chalk drafts), and `records` (`CHECK(basis IN ('measurement', 'hypothesis', 'authored', 'listener'))`).
-- **30+ Providers & Cross-Repo Parity:** Single-pass `dj_prep`, 100 ms 5-band spectra, ITU-R BS.1770-4 LUFS + `dBTP` (independently mirrored in `dsp-lab` Wave 5's `dsplab_aural_measure/v1`), tempo-fold autocorrelation (`0.75x`, `1.333x`, `5:8`), `aural_groove_feel`, 24-bin/octave Brown-Puckette split-register jazz harmony (`jazz_v1`), 4-band DJ handoff & stem layer audits, `aural_contrast` A/B region probes, and multi-voice polyphonic score exports (`.mid`, `.abc`, `.musicxml`).
+- **35+ Providers, Grid/Flam/Pitch Diagnostics & Cross-Repo Parity:** Single-pass `dj_prep`, 100 ms 5-band spectra, ITU-R BS.1770-4 LUFS + `dBTP` (independently mirrored in `dsp-lab` Wave 5's `dsplab_aural_measure/v1`), tempo-fold autocorrelation (`0.75x`, `1.333x`, `5:8`), `aural_groove_feel`, 24-bin/octave Brown-Puckette split-register jazz harmony (`jazz_v1`), null-safe `aural_harmonic_compatibility` + naturalness-biased **`recommend_harmonic_pitch_shift`**, genre-agnostic **`analyze_grid_stability`** (linear BPM drift & mid-track/outro breakdown shifts, `automatic_edit_authorized: false`), **`measure_overlap_flams`** (beat-folded Track-A/B flam lag, Beat-1/Beat-3 swap risk & `300–3500 Hz` snare collisions), independent-offset **`aural_layer_audit`** (`host_start_sec` / `layer_start_sec` + `recommended_host_mid_duck_db`), `aural_contrast` A/B region probes, and multi-voice polyphonic score exports (`.mid`, `.abc`, `.musicxml`).
 
 ---
 
-### 3.2 Pocket (`pocket-music` `v0.5.0.dev0`) — Composable Toolkit, Clasp & Chalk
+### 3.2 Pocket (`pocket-music` `v0.5.0.dev0`) — Composable Toolkit, Clasp, Chalk & Integrity Gates
 
-> **Location:** [README.md](https://github.com/rpalermodrums/pocket/blob/main/README.md) · [architecture.md](https://github.com/rpalermodrums/pocket/blob/main/docs/architecture.md) · [clasp.md](https://github.com/rpalermodrums/pocket/blob/main/docs/clasp.md) · [chalk.md](https://github.com/rpalermodrums/pocket/blob/main/docs/chalk.md)
+> **Location:** [README.md](../../../pocket/README.md) · [architecture.md](../../../pocket/docs/architecture.md) · [clasp.md](../../../pocket/docs/clasp.md) · [chalk.md](../../../pocket/docs/chalk.md)
 
-Pocket exposes **one Python implementation through four identical doors**: Python library calls (`pocket_music.*`), CLI commands (`pocket <cmd> --spec ...`), local stdio MCP tools (`pocket-mcp`, **215 registered tools** wrapping **156 strict capabilities** + selection/Live providers and aliases), and the now-shipped **`pocket clasp`** HTTP loopback gateway (`pocket.clasp/v1`, PR #35).
+Pocket exposes **one Python implementation through four identical doors**: Python library calls (`pocket_music.*`), CLI commands (`pocket <cmd> --spec ...`), local stdio MCP tools (`pocket-mcp`, **221 registered tools** wrapping **161 strict capabilities** across **23 capability domains** + selection/Live providers and aliases), and the **`pocket clasp`** HTTP loopback gateway (`pocket.clasp/v1`, shipped on `main` alongside `Chalk` #36 and Live 12/delivery gates #37).
 
-#### Signature Named Tools (Including New **`Chalk`**)
+#### Signature Named Tools (Including **`Chalk`** & **Live 12 / Delivery Gates on `main`**)
 - **`Peek`** (`analyze_region`): Zero-file, read-only passage inspection (`<= 600 s`) + 2-hour streaming `audio_region_capture` and background `BeatThis`/`Basic Pitch` workers.
-- **`Chalk`** (`chalk_separate`, `chalk_transcribe`, `chalk_inspect`, `chalk_export`, `chalk_promote` — PR #36): Multi-part audio stem separation, role-routed deterministic & Basic Pitch ONNX transcription (`monophonic`, 36-bin/octave VQT `iter_harm_sub_v1` polyphonic comb subtraction, `multiband_decay_v1` drums, `tonal_focus` Lead/Comp/Bass peeling, and `horns_focus` monophonic brass/woodwind voice splitting), **AURAL-first stem-vs-residual coherence reconciliation (`aural_reconcile`)** snapping onsets to physical `rhythm.attack` frames, and draft SMF/ABC/MusicXML score engraving with attributed promotion to `pocket.aural-score/v1`.
-- **`Thread`**, **`Stitch`**, **`Baste`** & **`Pipette`**: Momentary read-only Live 12 `Baste.amxd` observation, offline `.als` ↔ integer frame mapping (`Thread`), zero-fade `DOUBLE`-WAV & relocated Live 12 native trials (`Stitch`), and `keep`-attributed collected project promotion (`Pipette`).
-- **`Weave`**, **`Whisker`**, **`Set Builder`** & **`Shuttle`**: Deterministic + seeded crate routing, CAS-locked `hold`/`lift`/`left_turn` live suggestion lanes, cohesive zero-hole 4-band phase-locked `.als` DJ set assembly (`set_build_als`), and supervised Serato DJ Pro 5 + Pioneer DDJ-FLX4 crate improvisation with instant physical MIDI takeover revocation.
+- **`Chalk`** (`chalk_separate`, `chalk_transcribe`, `chalk_inspect`, `chalk_export`, `chalk_promote` — dedicated `chalk` domain, merged on `main` in #36): Multi-part audio stem separation, role-routed deterministic & Basic Pitch ONNX transcription (`monophonic`, 36-bin/octave VQT `iter_harm_sub_v1` polyphonic comb subtraction, `multiband_decay_v1` drums, `tonal_focus` Lead/Comp/Bass peeling, and `horns_focus` monophonic brass/woodwind voice splitting), **AURAL-first stem-vs-residual coherence reconciliation (`aural_reconcile` / `chalk_reconcile.py`)** with **cached `.aural` SHA-256 source-byte identity verification** and **cropped-excerpt timeline rebasing** snapping onsets to physical `rhythm.attack` frames, and draft SMF/ABC/MusicXML score engraving with attributed promotion to `pocket.aural-score/v1`.
+- **`Thread` (+ `validate_als_integrity`)**, **`Stitch`**, **`Baste`** & **`Pipette`**: Momentary read-only Live 12 `Baste.amxd` observation, offline `.als` ↔ integer frame mapping + **4-gate Live 12 `.als` XML structural verification (`validate_als_integrity`, merged on `main` in #37: non-leaf `<Value>` guard, duplicate sibling `Id`s, `NextPointeeId >= 5000` headroom & media/overlap checks)**, zero-fade `DOUBLE`-WAV & relocated Live 12 native trials (`Stitch`), and `keep`-attributed collected project promotion (`Pipette`).
+- **`Weave`**, **`Whisker`**, **`Set Builder`**, **Delivery Verification** & **`Shuttle`**: Read-only crate hygiene scanning (**`audit_crate_candidates`** flagging byte-SHA duplicates, junk titles & duration outliers), deterministic + seeded crate routing, CAS-locked `hold`/`lift`/`left_turn` live suggestion lanes, expressive zero-hole 4-band phase-locked `.als` DJ set assembly (`set_build_als` with `staging_mode="hardlink"`, `gap_before_beats` breath windows, `harmonic_echo_clear` / `echo_tail_breath`, `low_mid_carve_db`, automatic `als_integrity` gates & composable envelope splicers), single-bounce **`master_only` energy-hole auditing** (with strict **`master_render_sha256` tamper verification**) + **`reconcile_als` XML clip-bound & master tempo-curve reconciliation (`als_reconcile_summary`)** (`set_audition_plan` / `set_audition_review`), start-to-EOF **`verify_render_delivery`** (peak ceiling, interior silence, 32-bit `> 2 GiB` FLAC safety, CoreAudio tail-seek & clean mid-stream `ffmpeg` fallback accumulator resets), and supervised Serato DJ Pro 5 + Pioneer DDJ-FLX4 crate improvisation with instant physical MIDI takeover revocation.
 - **Harmony, Deterministic Reference Audio & Sample Zones**: Rational `arrangement_qn` progressions, 4 neutral voicing profiles (`winner_selected: false`), timestamp-free deterministic `DOUBLE` WAV `epiano_rhodes_trio_v1` renders, 16-pad choke/revision `sample_material_*`, and Live 12.4.7 Drum Rack `playable_export`.
 
 ---
 
 ### 3.3 Pocket-Apps (`v2`) & Clasp (`pocket.clasp/v1`) — Local Studio Workbenches
 
-> **Location:** [pocket-apps/README.md](https://github.com/rpalermodrums/pocket-apps/blob/main/README.md) · [clasp.py](https://github.com/rpalermodrums/pocket/blob/main/src/pocket_music/clasp.py)
+> **Location:** [pocket-apps/README.md](../../../pocket-apps/README.md) · [clasp.py](../../../pocket/src/pocket_music/clasp.py)
 
 With **`Clasp`** merged on `pocket` `main` (zero-dependency `clasp_schemas.py` Draft 2020-12 validator, `X-Pocket-CSRF`, `Content-Security-Policy: default-src 'self'`, all-parameter workspace path guards, HTTP `206 Partial Content` streaming, and `/clasp/v1/client.mjs`), `pocket-apps` (PR #1) delivers six upgraded `MIT` studio workbenches:
 
@@ -113,7 +113,7 @@ With **`Clasp`** merged on `pocket` `main` (zero-dependency `clasp_schemas.py` D
 2. **`harmony-bench`:** Rational-time progression editor, 4-profile spelled-note piano roll (`winner_selected: false`), deterministic Rhodes reference streaming, and confirmed human `pocket.practice-feedback/v2` reports.
 3. **`stem-bench` v2:** Bounded integer-frame range carving (`stem_extract_eq` with HPF/LPF order, presence Q & attack-snapping), live synced A/B Web Audio audition deck, real-time Original-vs-Derivative FFT spectrum overlay, versioned resampling, quantized pre-roll slice warping (`warp_slice_with_quantized_preroll`), physical layer audits (`aural_layer_audit`), and offline SAM Audio preflight.
 4. **`pad-kit` v2:** Zoomable waveform with draggable integer-frame handles, opt-in deterministic attack hypotheses (`audio_hypotheses`), up to 16 pads with live choke groups, 16th/triplet rational-time groove sequencer with swing & velocity cycling, immutable revision studio (`sample_material_replace_pattern` & `shift`/`duplicate`/`reassign`/`delete`), and bit-exact Drum Rack exports (`playable_export`).
-5. **`explorer`** (live 156-provider schema runner, `pocket.error/v3` hints & gateway audit log) and **6. `audio-check`** (~50-line community starter template).
+5. **`explorer`** (live 161-provider schema runner, `pocket.error/v3` hints & gateway audit log) and **6. `audio-check`** (~50-line community starter template).
 
 ---
 
@@ -132,7 +132,7 @@ Now at **`v1.0.0` General Availability** (Horizons 1–5 complete: **13 Rust cra
 
 ### 3.5 Barry (`v1.0.0` GA) — 7-Crate Barry Harris Superset, 12 PWA Studios, WebRTC Jam & Tauri
 
-> **Location:** [barry/README.md](https://github.com/rpalermodrums/barry/blob/main/README.md) · [theory-of-theories-monograph.md](https://github.com/rpalermodrums/barry/blob/main/docs/theory-of-theories-monograph.md) · [mcp-and-sidecars.md](https://github.com/rpalermodrums/barry/blob/main/docs/mcp-and-sidecars.md)
+> **Location:** [barry/README.md](../../../barry/README.md) · [theory-of-theories-monograph.md](../../../barry/docs/theory-of-theories-monograph.md) · [mcp-and-sidecars.md](../../../barry/docs/mcp-and-sidecars.md)
 
 Shipped in lockstep **`v1.0.0` GA** atop `amadeus` (**7 Rust crates**, **37 `barry-core` modules**, `70/70` tests + 9 `proptest` fuzz campaigns = **20 crates & 175/175 tests combined**), `barry` realizes Barry Harris's harmonic/melodic universe across desktop, web, mobile PWA, live coding, AI agents, and DAWs:
 
@@ -144,7 +144,7 @@ Shipped in lockstep **`v1.0.0` GA** atop `amadeus` (**7 Rust crates**, **37 `bar
 
 ### 3.6 Kiln (`v0.5.0`) — 11 Physical Engines, Native Rust CLAP/VST3, CMA-ES, Worklet & `kiln-mcp`
 
-> **Location:** [kiln/README.md](https://github.com/rpalermodrums/kiln/blob/main/README.md) · [kiln/docs/architecture.md](https://github.com/rpalermodrums/kiln/blob/main/docs/architecture.md)
+> **Location:** [kiln/README.md](../../../kiln/README.md) · [kiln/docs/architecture.md](../../../kiln/docs/architecture.md)
 
 Expanded to **`v0.5.0`** (`MIT`, Python + zero-dependency Rust), **`kiln`** is a full closed-loop physical sound-design, patch-optimization, and cross-DAW instrument laboratory:
 
@@ -158,7 +158,7 @@ Expanded to **`v0.5.0`** (`MIT`, Python + zero-dependency Rust), **`kiln`** is a
 
 ### 3.7 DSP-Lab (Waves 1–7 Complete) — Twin C++20/Rust Real-Time Engine & Pocket Gates `E3`–`E9`
 
-> **Location:** [dsp-lab/README.md](https://github.com/rpalermodrums/dsp-lab/blob/main/README.md) · [dsp-lab/ROADMAP.md](https://github.com/rpalermodrums/dsp-lab/blob/main/ROADMAP.md)
+> **Location:** [dsp-lab/README.md](../../../../dsp-lab/README.md) · [dsp-lab/ROADMAP.md](../../../../dsp-lab/ROADMAP.md)
 
 With **all seven roadmap waves complete**, **`dsp-lab`** pairs zero-dependency C++20 (`cpp/core/`, ARM NEON/SSE2 `SimdFloat4`, `[[clang::nonblocking]]` RTSan) and zero-dependency Rust (`rust/dsp-core/`, `rt_no_alloc` 0-byte gate) at **`< 1e-7` sample parity** across real-time synthesis, stereo FX, sample zones, sealed offline Pocket kernels, and qualification gates:
 
@@ -178,7 +178,7 @@ With **all seven roadmap waves complete**, **`dsp-lab`** pairs zero-dependency C
 | **Pitch & Time Primitives** | Strict Draft 2020-12 `TypedDict` `{step, alter, octave}` and rational `{n, d}` `arrangement_qn` dicts | 4-byte `Copy` Rust $SL_2(\mathbb{Z})$ `Pitch(fifths, octaves)` + `i128` `Rational` timelines & `amadeus-score` v2 DOM |
 | **Voicing & Taste Philosophy** | **Evidence-first neutrality:** emits 4 geometric baselines + `no_addition` with `winner_selected: false`; requires sealed WAV render + confirmed human `actor_kind: "human"` verdict | **Proved stylistic & empirical doctrine:** encodes Barry Harris $Q_4$ 6th-Dim rules, hard-masked `barry-ml` Markov sidecar, GTTM reduction, and a 32-work 4-Century *Theory of Theories* Monograph |
 | **Audition & Collaboration** | Deterministic timestamp-free `DOUBLE` WAV (`epiano_rhodes_trio_v1` or `dsplab_reference/v1`) streamed via HTTP `206` Clasp | `49.8 KB` 6-bus 32-voice real-time WASM `AudioWorklet` v2, `< 2 KB/s` WebRTC symbolic MIDI 2.0 Jam Room (`jam.html`), 60 FPS GUI CLAP/VST3 plugins + `MTS-ESP`, and `< 15 MB` Tauri v2 |
-| **Agentic MCP Surface** | `pocket-mcp` (**215 tools**) governing audio bytes, `.aural` stores, Chalk transcription, Live 12 & crates | `amadeus-mcp` (**10 tools**) + `barry-mcp` (**10 tools**) providing zero-hallucination symbolic verification & X-Ray |
+| **Agentic MCP Surface** | `pocket-mcp` (**221 tools**) governing audio bytes, `.aural` stores, Chalk transcription, ALS/delivery gates, Live 12 & crates | `amadeus-mcp` (**10 tools**) + `barry-mcp` (**10 tools**) providing zero-hallucination symbolic verification & X-Ray |
 
 ### 4.2 Three Complementary Tiers of DSP & License Isolation
 

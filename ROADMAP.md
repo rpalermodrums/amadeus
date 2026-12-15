@@ -1,6 +1,6 @@
 # Multi-Phase Build Tracker: `amadeus` & `barry`
 
-> All foundational Phases 1–5 plus subsequent Wave 1 (Hierarchical ScoreTree DOM, Dual Classical/Jazz Dialects, Lockstep CI) and Wave 2 (Real-Time Rust/WASM `AudioWorklet`, `nih-plug` CLAP/VST3 DAW MIDI-FX, Engraved Species Counterpoint Studio) are complete.
+> All foundational Phases 1–5 plus Horizons 2–5 (**`v1.0.0` GA** across all 13 `amadeus` crates and 7 `barry` crates, Python wheels, TypeScript/WASM SDKs, 6-Bus `AudioWorklet` v2, native CLAP/VST3 MIDI-FX plugins with `Editor` GUIs & `MTS-ESP`, `amadeus-mcp` / `barry-mcp` JSON-RPC 2.0 servers, out-of-core `amadeus-ml` / `barry-ml` sidecars, Four-Century 32-work empirical corpus, and 12 cross-linked browser studios) are complete.
 
 ## Phase 1 — `amadeus` Core + Immediate Auditioning (`amadeus-core`, `amadeus-io`, `amadeus-audio`, `amadeus-cli`)
 - [x] Scaffold `amadeus` Cargo workspace and `barry` workspace
@@ -31,10 +31,6 @@
 - [x] Native MIDI 2.0 UMP & Clip File (`SMF2CLIP` / `.midi2`) engine (`crates/amadeus-io/src/midi2.rs`, Pitch 7.25 `~0.000003¢` + Attribute `0x03` Pitch 7.9 + 16-bit velocity)
 - [x] Lockstep `v0.3.0` bump across all crates/packages, CLI (`xenharmonic`, `export-midi2`), Python, WASM/TS, `lab.html` Xenharmonic + `.midi2` Explorer, and 11-studio cross-repo navbar linking `geometry.html`
 
-## Horizon 4 (`v0.4.0`, Wave 4A & 4B) — 6-Bus Real-Time AudioWorklet v2 Band Engine
-- [x] Wave 4A: Upgraded `crates/amadeus-worklet` to **32 polyphonic voices** across **6 instrument buses** (Rhodes EP, Grand Piano, Plucked Upright Bass, Brush & Ride Jazz Drums, Warm Hollowbody Guitar, 5-Horn Brass/Reed Dual-Formant) with a 512-slot sample-accurate scheduled event queue (`schedule_bus_note_hz`, `clear_schedule`), per-bus mixer (`set_bus_mix`), live VU metering (`bus_peak`), `< 64 KB` binary size, and `0` WASM host imports
-- [x] Wave 4B: Upgraded `amadeus-worklet-processor.js` for v2 6-bus commands + throttled `busPeaks` telemetry, added the 6-Bus Ensemble Audition Strip to `demo/lab.html`, and completed lockstep `v0.4.0` release bump across all 10 crates + Python + TypeScript packages
-
 ## Phases 3–5 — `barry` Tandem Engine & Cross-Repo Verification
 - [x] `barry-core` Harmonic & Melodic engines, Viterbi harmonizer, TasteCritic soloist, interactive Jam/Radio studio, `barry-plug` CLAP/VST3, `barry-py`, `barry-wasm` & `packages/barry-ts`
 - [x] Cross-repo lockstep CI (`.github/workflows/ci.yml`) & end-to-end verification
@@ -42,8 +38,8 @@
 ## Horizon 4 (`v0.4.0`–`v0.5.0`) — The Living Instrument, Visual DAW Plugins & Structural Musicology
 > Full cross-repo wave plan: [`../barry/docs/roadmap-horizons-4-5.md`](../barry/docs/roadmap-horizons-4-5.md)
 
-- [x] **Wave 4A (`v0.4.0`)**: 6-bus multi-timbral real-time ensemble `amadeus-worklet` v2 (`<64 KB`, `0` imports: Rhodes, Piano, Waveguide Upright Bass, Brush/Ride Jazz Drums, Hollowbody Guitar, Brass/Reed Formant) + sub-10ms beat-lookahead streaming scheduler
-- [x] **Wave 4B (`v0.4.0`)**: Polyphonic MIDI + CQT Chromagram Voicing X-Ray Coach, independent LH/RH two-handed solo/trio piano & two-feel/pedal bass, and multi-chorus `MotifMemory` thematic development in `barry`
+- [x] **Wave 4A (`v0.4.0`)**: Upgraded `crates/amadeus-worklet` to **32 polyphonic voices** across **6 instrument buses** (Rhodes EP, Grand Piano, Plucked Upright Bass, Brush & Ride Jazz Drums, Warm Hollowbody Guitar, 5-Horn Brass/Reed Dual-Formant) with a 512-slot sample-accurate scheduled event queue (`schedule_bus_note_hz`, `clear_schedule`), per-bus mixer (`set_bus_mix`), live VU metering (`bus_peak`), `< 64 KB` binary size, `0` WASM host imports, and sub-10ms beat-lookahead streaming scheduler
+- [x] **Wave 4B (`v0.4.0`)**: Upgraded `amadeus-worklet-processor.js` for v2 6-bus commands + throttled `busPeaks` telemetry, added the 6-Bus Ensemble Audition Strip to `demo/lab.html`, and shipped Polyphonic MIDI + CQT Chromagram Voicing X-Ray Coach, independent LH/RH two-handed solo/trio piano & two-feel/pedal bass, and multi-chorus `MotifMemory` thematic development in `barry`
 - [x] **Wave 4C (`v0.5.0`)**: Hierarchical GTTM Time-Span / Prolongational & Schenkerian structural reduction (`amadeus-core::reduction`) + `amadeus-score` v2 (`Score::unroll_repeats`, voltas, D.C./D.S. al Coda, tuplets, slurs/hairpins, lyrics, chord symbols) + zero-dep `.abc` & `.mei` 5.0 codecs
 - [x] **Wave 4D (`v0.5.0`)**: Native `nih_plug::editor::Editor` lock-free GUI (`amadeus-plug`: Tonnetz + Chew 3D Spiral Array + RGBA/SVG renderer), live runtime `dlopen` ODDSound `MTS-ESP` IPC Master broadcaster (`mts_master.rs`), and cross-platform macOS/Linux/Windows plugin CI (`.github/workflows/plugins.yml`)
 

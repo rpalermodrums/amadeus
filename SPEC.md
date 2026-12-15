@@ -1,5 +1,9 @@
 # Research & Architectural Specification (v2.1): `amadeus` & `barry` — Two-Layer Rust-Core Music Theory & Barry Harris Stack
 
+> [!IMPORTANT]
+> **Historical Pre-Implementation Blueprint (`v2.1`) → Shipped `v1.0.0` GA Reference**:
+> This document preserves the initial Phase 1–5 design specification that established the mathematical invariants, two-repository boundary (`barry → amadeus`), and Comparative Divergence Agenda. Both repositories have since shipped **`v1.0.0` GA** across **13 `amadeus` crates** and **7 `barry` crates** (adding `amadeus-score` v2, `amadeus-xenharmonic`, 6-bus `amadeus-worklet` v2, `amadeus-plug` / `barry-plug` with native `Editor` GUIs & `MTS-ESP`, `amadeus-mcp` / `barry-mcp`, `amadeus-ml` / `barry-ml`, `amadeus-corpus`, all **6** Barry Harris Scales of Chords via `Major7Dim` & `MinorMaj7Dim`, and `serde-wasm-bindgen` WASM marshalling). For current `v1.0.0` APIs and crate topologies, see [`README.md`](README.md) and [`ROADMAP.md`](ROADMAP.md).
+
 > [!NOTE]
 > **Architecture Lock-In (v2.1)**:
 > - **Repository Names**:
@@ -287,7 +291,7 @@ Complementary devices built into Layer 2:
 
 ## Part III: Layer 1 Specification — `amadeus` (General Music Theory Core)
 
-### 1. Rust Workspace Topology (`/Users/ryanpalermo/projects/experiments/amadeus`)
+### 1. Rust Workspace Topology (`amadeus/`)
 
 ```text
 amadeus/
@@ -367,7 +371,7 @@ To guarantee you can **hear every output by ear immediately** across Rust, Pytho
 
 ## Part IV: Layer 2 Specification — `barry` (Barry Harris Superset)
 
-### 1. Rust Workspace Topology (`/Users/ryanpalermo/projects/experiments/barry`) & Cross-Layer Binding Strategy
+### 1. Rust Workspace Topology (`barry/`) & Cross-Layer Binding Strategy
 
 ```text
 barry/
@@ -444,8 +448,8 @@ barry/
 
 | Repository | Disk Location | Influence | License | Local Toolchain Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **`amadeus`** | `/Users/ryanpalermo/projects/experiments/amadeus` | Wolfgang Amadeus Mozart | `MIT OR Apache-2.0` | `rustc`, `cargo`, `rustup`, `wasm-pack`, `python3`, `node`, `npm` detected (`maturin` needed for Python wheel builds) |
-| **`barry`** | `/Users/ryanpalermo/projects/experiments/barry` | Barry Harris | `MIT OR Apache-2.0` | Depends on `amadeus` via local path during dev (`../amadeus/crates/...`) and versioned crates on release |
+| **`amadeus`** | `../amadeus` (sibling workspace) | Wolfgang Amadeus Mozart | `MIT OR Apache-2.0` | `rustc`, `cargo`, `rustup`, `wasm-pack`, `python3`, `node`, `npm`, `maturin` |
+| **`barry`** | `../barry` (sibling workspace) | Barry Harris | `MIT OR Apache-2.0` | Depends on `amadeus` via relative path during dev (`../amadeus/crates/...`) and versioned crates on release |
 
 ---
 

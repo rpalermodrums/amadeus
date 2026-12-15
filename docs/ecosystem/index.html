@@ -3,33 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#0d1520" />
-  <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
   <title>Musical Ecosystem Studio — Interactive Pan/Zoom Architecture Canvas &amp; Playable Labs</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
-    :root {
-      color-scheme: dark;
-      --background: #0d1520;
-      --card: #131f2e;
-      --border: #24354a;
-      --card-border: #1d2c3f;
-      --foreground: #ebe6dc;
-      --muted-foreground: #9cb0c3;
-      --primary: #38bdf8;
-    }
-    @media (prefers-color-scheme: light) {
-      :root:not(.dark) {
-        color-scheme: light;
-        --background: #f5f1e8;
-        --card: #fbf9f4;
-        --border: #d6cebe;
-        --card-border: #e3dccd;
-        --foreground: #17364d;
-        --muted-foreground: #4b6476;
-        --primary: #254f70;
-      }
-    }
     *, *::before, *::after { box-sizing: border-box; }
     button, a, input, select { touch-action: manipulation; }
     .tabular { font-variant-numeric: tabular-nums; }
@@ -124,7 +100,7 @@
         </button>
         <button type="button" role="tab" id="tab-atlas" aria-selected="false" aria-controls="panel-atlas" data-tab="atlas"
           class="nav-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]">
-          3. Tool, Crate &amp; App Atlas (72)
+          3. Tool, Crate &amp; App Atlas (73)
         </button>
         <button type="button" role="tab" id="tab-matrix" aria-selected="false" aria-controls="panel-matrix" data-tab="matrix"
           class="nav-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]">
@@ -134,7 +110,7 @@
       <div class="text-xs text-[var(--muted-foreground)] hidden lg:flex items-center gap-3 tabular">
         <span><strong class="text-[var(--foreground)]">8</strong>&nbsp;Drillable Schematics</span>
         <span>·</span>
-        <span><strong class="text-[var(--foreground)]">246</strong>&nbsp;MCP Tools</span>
+        <span><strong class="text-[var(--foreground)]">252</strong>&nbsp;MCP Tools</span>
         <span>·</span>
         <span><strong class="text-[var(--foreground)]">26</strong>&nbsp;Rust Crates</span>
         <span>·</span>
@@ -652,15 +628,15 @@
               <tr>
                 <td class="p-3 font-bold text-emerald-600 dark:text-emerald-400" translate="no">AURAL</td>
                 <td class="p-3">Half-open integer frames <code class="font-mono">[start_frame, end_frame)</code> pinned to file SHA-256</td>
-                <td class="p-3">Read-only 5-band FFT, BS.1770-4 LUFS, split-register CQT jazz chroma, groove feel &amp; Chalk clocks</td>
-                <td class="p-3">SQLite (<code class="font-mono">.aural</code>), 30+ providers, <code class="font-mono">aural_contrast</code>, <code class="font-mono">aural-lens</code> v2</td>
+                <td class="p-3">Read-only 5-band FFT, BS.1770-4 LUFS, split-register CQT jazz chroma, grid stability, overlap flams &amp; Chalk clocks</td>
+                <td class="p-3">SQLite (<code class="font-mono">.aural</code>), <strong>35+ providers</strong>, <code class="font-mono">aural_contrast</code>, <code class="font-mono">aural-lens</code> v2</td>
                 <td class="p-3 font-mono">AGPL-3.0 + Apache-2.0</td>
               </tr>
               <tr>
                 <td class="p-3 font-bold text-orange-600 dark:text-orange-400" translate="no">pocket</td>
                 <td class="p-3">Explicit multi-clock: frames, seconds, rational <code class="font-mono">arrangement_qn {n,d}</code>, onset/pulse/bar_one</td>
-                <td class="p-3">Zero implicit DSP; <strong>Chalk</strong> multi-stem VQT/ONNX transcription; deterministic DOUBLE Rhodes WAV</td>
-                <td class="p-3">Python, CLI, <code class="font-mono">pocket-mcp</code> (<strong>215 tools</strong> / 156 caps), <code class="font-mono">pocket clasp</code>, Live 12 &amp; Serato</td>
+                <td class="p-3">Zero implicit DSP; <strong>Chalk</strong> multi-stem VQT/ONNX transcription; 4-gate ALS &amp; render delivery checks; DOUBLE Rhodes WAV</td>
+                <td class="p-3">Python, CLI, <code class="font-mono">pocket-mcp</code> (<strong>221 tools</strong> / 161 caps), <code class="font-mono">pocket clasp</code>, Live 12 &amp; Serato</td>
                 <td class="p-3 font-mono">AGPL-3.0 + Apache-2.0 (user music exempt)</td>
               </tr>
               <tr>
@@ -803,13 +779,13 @@
 
           // Zone 5: Hemisphere A (AURAL -> Pocket -> Clasp -> Pocket-Apps)
           { id: "aural-store-node", repo: "aural", drill: "aural", x: 368, y: 710, w: 335, h: 152, title: "AURAL · Portable SQLite Store (L1)", tag: "pocket.aural/v1 · 5 SQLite Tables", lines: ["Pinned to source.sha256 & [start_frame, end_frame)", "meta · layers · coverage · documents · records", "4 basis kinds: measurement | hypothesis | authored | listener"], detail: "Single-file portable SQLite evidence store where uncovered spans are never mistaken for silence and edits always create immutable child editions.", cmd: "pocket aural-inspect --spec '{\"aural_path\":\"track.aural\"}'" },
-          { id: "aural-providers-node", repo: "aural", drill: "aural", x: 368, y: 898, w: 335, h: 152, title: "AURAL · 30 Analysis & Score Tools", tag: "5-Band v2 · jazz_v1 CQT · Handoffs", lines: ["BS.1770-4 LUFS · 5-band FFT · low-end dropouts", "Split-register CQT jazz chords · tempo-fold & groove feel", "4-band DJ handoff audit & bidirectional Core bridges"], detail: "30 read/enrich providers powering single-pass dj_prep, edition diffs, polyphonic score projection, and live f32le stdin stream sealing.", cmd: "pocket aural-build --spec '{\"audio_path\":\"in.wav\",\"output_path\":\"out.aural\"}'" },
+          { id: "aural-providers-node", repo: "aural", drill: "aural", x: 368, y: 898, w: 335, h: 152, title: "AURAL · 35+ Analysis & Score Tools", tag: "5-Band v2 · jazz_v1 · Flams & Grid", lines: ["BS.1770-4 LUFS · 5-band FFT · low-end dropouts", "Split-register CQT jazz chords & pitch-shift ranking", "Grid stability, overlap flams & offset layer audits"], detail: "35+ read/enrich providers powering single-pass dj_prep, phrase grid stability, beat-folded overlap flam/snare collision checks, edition diffs, and polyphonic scores.", cmd: "pocket aural-build --spec '{\"audio_path\":\"in.wav\",\"output_path\":\"out.aural\"}'" },
 
-          { id: "pocket-core-node", repo: "pocket", drill: "pocket", x: 750, y: 710, w: 355, h: 152, title: "pocket · Core, Chalk, MIDI & Stems", tag: "Layer 2 · 156 Strict Caps / 215 MCP", lines: ["Chalk multi-stem VQT/ONNX transcription & score reconcile", "Harmony (winner_selected: false) · deterministic Rhodes WAV", "16-pad choke/revision zones · Butterworth/SAM stems"], detail: "One Python implementation exposed identically via Python, pocket CLI, and pocket-mcp over content-addressed store_root artifact journals.", cmd: "pocket capabilities-list --spec '{}'" },
-          { id: "pocket-live-node", repo: "pocket", drill: "pocket", x: 750, y: 898, w: 355, h: 152, title: "pocket · Ableton Live 12 & Crates", tag: "Thread · Stitch · Baste · Pipette · Weave", lines: ["Baste.amxd read-only LiveAPI · Thread offline .als map", "Stitch DOUBLE-WAV & v2 native trials → Pipette promotion", "Record Bag → Weave routes → Whisker lanes & Shuttle FLX4"], detail: "Bridges immutable evidence to real studio & crate workflows without overwriting user .als sets or trusting unverified renders.", cmd: "pocket thread ./set.als" },
+          { id: "pocket-core-node", repo: "pocket", drill: "pocket", x: 750, y: 710, w: 355, h: 152, title: "pocket · Core, Chalk, MIDI & Stems", tag: "Layer 2 · 161 Strict Caps / 221 MCP", lines: ["Chalk multi-stem VQT/ONNX transcription & score reconcile", "Harmony (winner_selected: false) · deterministic Rhodes WAV", "16-pad choke/revision zones · Butterworth/SAM stems"], detail: "One Python implementation exposed identically via Python, pocket CLI, pocket-mcp (221 tools), and pocket clasp over content-addressed store_root journals.", cmd: "pocket capabilities-list --spec '{}'" },
+          { id: "pocket-live-node", repo: "pocket", drill: "pocket", x: 750, y: 898, w: 355, h: 152, title: "pocket · Live 12, Gates & Crates", tag: "ALS Integrity · Render Gate · Crates", lines: ["Baste.amxd + Thread + 4-gate validate_als_integrity", "Stitch trials → Pipette + verify_render_delivery", "audit_crate_candidates → Weave/Whisker & hardlink sets"], detail: "Bridges immutable evidence to studio & crate workflows with 4-gate Live 12 .als structural checks, master-only/reconciled transition reviews, and crate hygiene.", cmd: "pocket validate-als-integrity --spec '{\"path\":\"./set.als\"}'" },
 
           { id: "clasp-node", repo: "pocket-apps", drill: "pocket-apps", x: 1152, y: 785, w: 310, h: 185, title: "Clasp · Loopback Gateway (Shipped)", tag: "127.0.0.1 · pocket.clasp/v1 (#35)", lines: ["Draft 2020-12 strict JSON input validation", "Per-process X-Pocket-CSRF + strict CSP", "Workspace path guards & HTTP 206 streaming", "Auto-serves /clasp/v1/client.mjs + audit log"], detail: "Clean HTTP/JSON security & schema boundary decoupling MIT browser micro-apps from AGPL pocket_music Python internals.", cmd: "pocket clasp --workspace ./music --apps-dir ./pocket-apps/apps" },
-          { id: "pocket-apps-node", repo: "pocket-apps", drill: "pocket-apps", x: 1505, y: 710, w: 340, h: 340, title: "pocket-apps · 6 v2 Workbenches (L4)", tag: "MIT · Multi-Lane · Synced A/B · Chokes", lines: ["1. aural-lens v2 — Multi-lane zoom, contrast & SQL UI", "2. harmony-bench — 4-profile piano roll & human A/B", "3. stem-bench v2 — Synced A/B deck, FFT & pre-roll warp", "4. pad-kit v2 — 16 choke pads, swing/triplet & revisions", "5. explorer — Live 156-provider Draft 2020-12 runner", "6. audio-check — ~50-line MIT community starter"], detail: "Six zero-CDN, zero-bundler local workbenches styled with pocket-ui.css archival paper/terracotta tokens and 4 color-coded evidence pills.", cmd: "pocket clasp --workspace ./music --app-dir aural-lens=./pocket-apps/apps/aural-lens" }
+          { id: "pocket-apps-node", repo: "pocket-apps", drill: "pocket-apps", x: 1505, y: 710, w: 340, h: 340, title: "pocket-apps · 6 v2 Workbenches (L4)", tag: "MIT · Multi-Lane · Synced A/B · Chokes", lines: ["1. aural-lens v2 — Multi-lane zoom, contrast & SQL UI", "2. harmony-bench — 4-profile piano roll & human A/B", "3. stem-bench v2 — Synced A/B deck, FFT & pre-roll warp", "4. pad-kit v2 — 16 choke pads, swing/triplet & revisions", "5. explorer — Live 161-provider Draft 2020-12 runner", "6. audio-check — ~50-line MIT community starter"], detail: "Six zero-CDN, zero-bundler local workbenches styled with pocket-ui.css archival paper/terracotta tokens and 4 color-coded evidence pills.", cmd: "pocket clasp --workspace ./music --app-dir aural-lens=./pocket-apps/apps/aural-lens" }
         ],
         edges: [
           // External inputs
@@ -873,7 +849,7 @@
       // SUB-CHART 1: AURAL (pocket.aural/v1) INTERNAL SCHEMATIC (12N, 15E)
       // -----------------------------------------------------------------------
       "aural": {
-        title: "AURAL Sub-Chart · Layer 1 Portable SQLite Recording Evidence (30 Providers)",
+        title: "AURAL Sub-Chart · Layer 1 Portable SQLite Recording Evidence (35+ Providers)",
         subtitle: "Internal dataflow from SHA-256 audio bytes & live f32le stdin journals through 4 separated basis layers into 5 SQLite tables and downstream bridges.",
         width: 1680,
         height: 900,
@@ -895,9 +871,9 @@
 
           { id: "au-sqlite-meta", repo: "aural", x: 840, y: 120, w: 360, h: 170, title: "SQLite Tables: meta, layers, coverage", tag: "application_id = 1096110657", lines: ["meta: source.sha256, sample_rate, parent lineage", "layers: registered names & max_span range bounds", "coverage: exact [start_frame, end_frame) unions"], detail: "Because coverage is tracked explicitly per (layer, producer), uncovered regions are never confused with musical silence.", cmd: "pocket aural-validate --spec '{\"aural_path\":\"t.aural\"}'" },
           { id: "au-sqlite-rec", repo: "aural", x: 840, y: 350, w: 360, h: 195, title: "SQLite Tables: records & documents", tag: "Indexed (layer, start_frame, id)", lines: ["CHECK(basis IN ('measurement','hypothesis','authored','listener'))", "documents: full Peek JSON, scores & stem manifests", "Immutable child editions — never mutates in place"], detail: "Millisecond range queries retrieve heterogeneous evidence across all 4 basis kinds in one portable SQLite file.", cmd: "pocket aural-query --spec @range.json" },
-          { id: "au-handoff", repo: "aural", x: 840, y: 610, w: 360, h: 175, title: "Multi-Source & Handoff Audits", tag: "aural_handoff · aural_layer_audit", lines: ["4-band transition envelopes & <=150Hz kick-flam lag", "0.5s vocal collision cells & batch rendition diffs", "Overdub sub continuity & 300–3500 Hz crowding"], detail: "Audits multi-deck transitions and layered overdubs physically without claiming subjective mix approval.", cmd: "pocket aural-handoff --spec @handoff.json" },
+          { id: "au-handoff", repo: "aural", x: 840, y: 610, w: 360, h: 175, title: "Grid, Flam, Layer & Handoff Audits", tag: "handoff · grid_stability · overlap_flams", lines: ["4-band transition envelopes & <=150Hz kick-flam lag", "analyze_grid_stability (drift & outro shifts) & overlap_flams", "Independent-offset aural_layer_audit + host mid-duck dB"], detail: "Audits phrase-level grid drift, Track-A/B Beat-1/3 swaps, mid-snare collisions, and layered overdubs physically without claiming subjective mix approval.", cmd: "pocket measure-overlap-flams --spec @slots.json" },
 
-          { id: "au-exports", repo: "aural", x: 1288, y: 130, w: 335, h: 175, title: "Edition Diffs & Score Exports", tag: "compare_editions · .mid / .abc / .musicxml", lines: ["Bar-by-bar sibling edition chroma/band diffs", "aural_harmonic_compatibility across tracks", "Full ensemble & part MusicXML 4.0 / MIDI export"], detail: "Exports authored .aural scores directly to standard notation formats consumable by Amadeus, Barry, or notation engravers.", cmd: "pocket aural-compare-editions --spec @diff.json" },
+          { id: "au-exports", repo: "aural", x: 1288, y: 130, w: 335, h: 175, title: "Edition Diffs, Pitch Shift & Scores", tag: "compare_editions · recommend_pitch_shift", lines: ["Bar-by-bar sibling edition chroma/band diffs", "Null-safe harmonic compat + integer st shift rank", "Full ensemble & part MusicXML 4.0 / MIDI export"], detail: "Compares editions, ranks naturalness-biased integer semitone transpositions, and exports authored .aural scores to standard notation.", cmd: "pocket recommend-harmonic-pitch-shift --spec @pcp.json" },
           { id: "au-portal-pocket", repo: "pocket", drill: "pocket", x: 1288, y: 375, w: 335, h: 165, title: "↗ Portal: pocket Core & Crates", tag: "aural_to_material · create_aural_record_bag", lines: ["Projects scores/time-maps into store_root", "Enriches Record Bags & Whisker groove chapters", "Snaps stem_extract_eq cuts to AURAL transients"], detail: "Click “Sub-Chart ↘” to jump directly into Pocket’s Layer 2 provider architecture.", cmd: "pocket aural-to-material --spec @bridge.json" },
           { id: "au-portal-lens", repo: "pocket-apps", drill: "pocket-apps", x: 1288, y: 605, w: 335, h: 165, title: "↗ Portal: aural-lens (pocket-apps)", tag: "Clasp /clasp/v1 · 2D Canvas UI", lines: ["Visualizes signal.window, dropouts & chords", "SHA-256 byte-matched HTML5 <audio> seek", "Interactive edition diff workbench"], detail: "Click “Sub-Chart ↘” to jump directly into the Clasp & Pocket-Apps schematic.", cmd: "pocket clasp --workspace . --app-dir aural-lens=./pocket-apps/apps/aural-lens" }
         ],
@@ -928,29 +904,29 @@
       // SUB-CHART 2: POCKET (pocket_music) INTERNAL SCHEMATIC (14N, 18E)
       // -----------------------------------------------------------------------
       "pocket": {
-        title: "pocket Sub-Chart · Layer 2 Composable Toolkit, Chalk & Clasp (156 Capabilities · 215 MCP Tools)",
-        subtitle: "One Python implementation exposed through three doors over immutable content-addressed artifact stores, Ableton Live 12 adapters, and crate sessions.",
+        title: "pocket Sub-Chart · Layer 2 Composable Toolkit, Chalk, Gates & Clasp (161 Capabilities · 221 MCP Tools)",
+        subtitle: "One Python implementation exposed through four doors over immutable content-addressed artifact stores, Ableton Live 12 integrity gates, and crate sessions.",
         width: 1760,
         height: 980,
         zones: [
-          { x: 30, y: 40, w: 300, h: 900, label: "1. THREE DOORS & ARTIFACT JOURNAL", color: "#f97316" },
-          { x: 360, y: 40, w: 430, h: 900, label: "2. AUDIO, STEMS, CONTEXT, HARMONY & MIDI", color: "#10b981" },
-          { x: 820, y: 40, w: 440, h: 900, label: "3. ABLETON LIVE 12 & CRATE IMPROVISATION", color: "#8b5cf6" },
+          { x: 30, y: 40, w: 300, h: 900, label: "1. FOUR DOORS & ARTIFACT JOURNAL", color: "#f97316" },
+          { x: 360, y: 40, w: 430, h: 900, label: "2. CHALK, STEMS, CONTEXT, HARMONY & MIDI", color: "#10b981" },
+          { x: 820, y: 40, w: 440, h: 900, label: "3. LIVE 12 INTEGRITY GATES & CRATES", color: "#8b5cf6" },
           { x: 1290, y: 40, w: 440, h: 900, label: "4. LOOPBACK REVIEW, CLASP & OPTIONAL BRIDGES", color: "#0ea5e9" }
         ],
         nodes: [
-          { id: "pk-doors", repo: "pocket", x: 52, y: 100, w: 256, h: 165, title: "Three Identical Doors", tag: "Python · pocket CLI · pocket-mcp", lines: ["pocket_music.* library functions", "pocket <hyphen-cmd> --spec ...", "pocket-mcp stdio (211 registrations)"], detail: "CLI and MCP are thin transport wrappers calling the exact same public Python library functions with opt-in pocket.error/v3 hints.", cmd: "pocket capabilities-list --spec '{}'" },
+          { id: "pk-doors", repo: "pocket", x: 52, y: 100, w: 256, h: 165, title: "Four Identical Doors", tag: "Python · CLI · MCP · Clasp", lines: ["pocket_music.* library functions", "pocket <hyphen-cmd> --spec ...", "pocket-mcp (221) & pocket clasp"], detail: "CLI, MCP, and Clasp are thin transport wrappers calling the exact same public Python library functions with opt-in pocket.error/v3 hints.", cmd: "pocket capabilities-list --spec '{}'" },
           { id: "pk-store", repo: "pocket", x: 52, y: 325, w: 256, h: 175, title: "Immutable Artifact Store", tag: "store_root/artifacts/<sha256>", lines: ["Idempotent requests/<request_id>/ journals", "Refuses overwriting existing paths", "Zero implicit fades, gain, or dither"], detail: "Every mutating provider seals content-addressed receipts with actor attribution ('human' vs 'agent') and parent revision lineage.", cmd: "pocket request-status --spec @req.json" },
           { id: "pk-aural-in", repo: "aural", drill: "aural", x: 52, y: 570, w: 256, h: 155, title: "↗ Portal: AURAL Evidence (.aural)", tag: "aural_to_material ↔ material_to_aural", lines: ["Supplies verified SHA-256 & frame grids", "Groove feel, cues & polyphonic scores"], detail: "Pocket builds directly atop Layer 1 AURAL SQLite stores.", cmd: "pocket aural-inspect --spec @aural.json" },
 
-          { id: "pk-peek", repo: "pocket", x: 388, y: 90, w: 375, h: 145, title: "Chalk Transcription, Peek & Workers", tag: "chalk_* · peek · audio_regions · ONNX", lines: ["Read-only <=600s passage attacks, grids & chroma", "2-hour streaming region capture + frame projection", "Isolated cancellable CPU workers (job_status/cancel)"], detail: "Keeps deterministic signal facts separate from competing model pulse/note hypotheses (automatic_edit_authorized: false).", cmd: "pocket peek ./audio.wav --start 0 --duration 30" },
+          { id: "pk-peek", repo: "pocket", x: 388, y: 90, w: 375, h: 145, title: "Chalk Transcription, Peek & Workers", tag: "chalk domain · peek · audio_regions · ONNX", lines: ["Chalk: VQT/ONNX multi-stem + SHA/crop aural_reconcile", "Peek <=600s attacks/grids + 2h audio_region_capture", "Isolated cancellable CPU workers (job_status/cancel)"], detail: "Dedicated chalk domain (PR #36 on main) with SHA-256-verified, crop-rebased AURAL reconciliation alongside read-only Peek and background workers (automatic_edit_authorized: false).", cmd: "pocket chalk-transcribe --spec @chalk.json" },
           { id: "pk-stems", repo: "pocket", x: 388, y: 268, w: 375, h: 150, title: "Stem Isolation & Offline DSP Adapters", tag: "stem_extract_eq · SAM Audio · libsoxr", lines: ["Zero-phase Butterworth + Mid/Side EQ carver", "Offline Meta SAM Audio subprocess + Metal preflight", "catmull_rom_cubic, libsoxr_28bit & librubberband"], detail: "Explicit, versioned, non-overwriting audio derivatives with residual reconstruction checks and Bar-1 quantized pre-roll warps.", cmd: "pocket inspect-dsp-capabilities --spec '{}'" },
           { id: "pk-context", repo: "pocket", x: 388, y: 452, w: 375, h: 150, title: "Musical Context & Explicit Clocks", tag: "musical_time · context_resolve · context_edit", lines: ["Step-tempo clocks, pickups & distinct occurrences", "Separates onset, pulse, bar_one & phrase_start", "Non-destructive slips & field-locked context_edit"], detail: "Prevents silent clock-collapsing; refuses ambiguous cues rather than guessing which repeat occurrence was meant.", cmd: "pocket musical-time --spec @clock.json" },
           { id: "pk-harm-midi", repo: "pocket", x: 388, y: 636, w: 375, h: 185, title: "Harmony, MIDI & Playable Sample Zones", tag: "winner_selected: false · Drum Rack Export", lines: ["4 deterministic voicings + epiano_rhodes_trio_v1 WAV", "Enharmonic MIDI DAGs, CC64 lifecycle & MPE plans", "Integer-frame sample zones → Live 12.4.7 playable_export"], detail: "Generates reproducible harmonic, MIDI, and sample-zone materials without claiming heuristic geometry is musical taste.", cmd: "pocket harmony-voicing-propose --spec @prog.json" },
 
-          { id: "pk-baste-thread", repo: "pocket", x: 848, y: 90, w: 385, h: 165, title: "Baste (Live M4L) & Thread (Offline .als)", tag: "Baste.amxd · pocket.set-map/v1", lines: ["Baste: momentary read-only LiveAPI snapshot over loopback", "Frees every LiveAPI object handle immediately", "Thread: offline .als tracks/clips/warps ↔ inward source frames"], detail: "Observes open unsaved Live 12 sessions safely via Baste and maps saved .als arrangement beats to exact source frames via Thread.", cmd: "pocket thread ./project.als" },
-          { id: "pk-stitch-pipette", repo: "pocket", x: 848, y: 290, w: 385, h: 175, title: "Stitch Trials → Pipette Promotion", tag: "pocket.native-trial/v2 → promotion/v1", lines: ["Stitch: zero-fade DOUBLE-WAV cuts & relocated Live trials", "Attaches supervised Live float-WAV renders", "Pipette: promotes keep-attributed trial into new collected project"], detail: "Pipette rewrites only declared collected dependency hints (verified via XML readback reversal) and validates the child .als with Thread.", cmd: "pocket pipette promote --spec @keep.json --output ./child-set" },
-          { id: "pk-weave-whisker", repo: "pocket", x: 848, y: 500, w: 385, h: 165, title: "Record Bag, Weave & Whisker Crates", tag: "hold · lift · left_turn · Set Builder", lines: ["Sealed SHA-verified Record Bags (+ AURAL enrichment)", "Weave: deterministic baseline + seeded creative routes", "Whisker: CAS-locked shared session + 9-style set_build_als"], detail: "Never runs inference or network requests in the live suggestion loop; keeps route feedback scoped to exact bag + brief hashes.", cmd: "pocket weave plan --bag ./bag.json --brief warm_up" },
+          { id: "pk-baste-thread", repo: "pocket", x: 848, y: 90, w: 385, h: 165, title: "Baste, Thread & 4-Gate ALS Integrity", tag: "Baste.amxd · set-map/v1 · als-integrity/v1", lines: ["Baste: momentary read-only LiveAPI snapshot over loopback", "Thread: offline .als tracks/clips/warps ↔ inward source frames", "validate_als_integrity: 4 Live 12 XML/ID/Pointee/media gates"], detail: "Observes open Live 12 sessions safely via Baste, maps saved .als beats to exact source frames via Thread, and validates 4 Live 12 XML integrity gates (PR #37 on main).", cmd: "pocket validate-als-integrity --spec '{\"path\":\"./project.als\"}'" },
+          { id: "pk-stitch-pipette", repo: "pocket", x: 848, y: 290, w: 385, h: 175, title: "Stitch, Pipette & Render Delivery Gate", tag: "native-trial/v2 → promotion · render-delivery/v1", lines: ["Stitch: zero-fade DOUBLE-WAV cuts & relocated Live trials", "Pipette: promotes keep-attributed trial into new project", "verify_render_delivery: peak, silence, FLAC & ffmpeg reset"], detail: "Pipette rewrites only declared collected dependency hints and verify_render_delivery audits full-stream peak ceilings, interior silence, CoreAudio tail seek, and clean mid-stream ffmpeg fallback resets.", cmd: "pocket verify-render-delivery --spec '{\"path\":\"./master.wav\"}'" },
+          { id: "pk-weave-whisker", repo: "pocket", x: 848, y: 500, w: 385, h: 165, title: "Crate Hygiene, Weave, Whisker & Set Builder", tag: "crate-audit/v1 · Hardlink & ALS Reconcile", lines: ["audit_crate_candidates: SHA dupes, junk titles & duration", "Weave/Whisker + hardlink/gap/spliced set_build_als", "master_only SHA-verified & reconcile_als clip/tempo sync"], detail: "Audits crate hygiene read-only, builds hardlink-staged expressive .als sets, reconciles edited .als clip bounds & tempo curves (als_reconcile_summary), and SHA-verifies master_only bounces.", cmd: "pocket audit-crate-candidates --spec '{\"paths\":[\"./crate\"]}'" },
           { id: "pk-shuttle", repo: "pocket", x: 848, y: 700, w: 385, h: 145, title: "Shuttle (Serato DJ Pro + DDJ-FLX4)", tag: "Instant Physical MIDI Takeover Revocation", lines: ["APFS crate snapshot + OCR/48kHz virtual audio read", "Executes single revision-checked moves; FLX4 revokes"], detail: "Experimental supervised live crate bridge where touching physical FLX4 controls immediately revokes agent control.", cmd: "pocket shuttle-observe --spec @shuttle.json" },
 
           { id: "pk-practice-ui", repo: "pocket", x: 1318, y: 100, w: 385, h: 175, title: "Loopback UIs: practice-review & workspace", tag: "127.0.0.1 · pocket.practice-feedback/v2", lines: ["Lossless browser-pcm16-original-rate/v1 previews", "Mark heard frame intervals ([ / ]) & confirm human listening", "Shared CAS Weave/Whisker crate workspace UI"], detail: "Built-in POSIX loopback pages ensuring only a human who listened can author actor_kind: 'human' listening verdicts.", cmd: "pocket practice-review --store-root ./store" },
@@ -998,7 +974,7 @@
           { x: 860, y: 40, w: 810, h: 840, label: "3. LAYER 4 · SIX ZERO-BUILD STUDIO MICRO-APPLICATIONS (MIT)", color: "#10b981" }
         ],
         nodes: [
-          { id: "pa-pocket", repo: "pocket", drill: "pocket", x: 55, y: 115, w: 290, h: 180, title: "↗ Portal: pocket_music Providers", tag: "152 Strict Public Capabilities", lines: ["Draft 2020-12 input/output JSON schemas", "additionalProperties: false enforcement", "Structured pocket.error/v3 + hints"], detail: "Clasp dispatches validated POST calls directly into Pocket’s public Python capability registry.", cmd: "pocket clasp --help" },
+          { id: "pa-pocket", repo: "pocket", drill: "pocket", x: 55, y: 115, w: 290, h: 180, title: "↗ Portal: pocket_music Providers", tag: "161 Strict Public Capabilities", lines: ["Draft 2020-12 input/output JSON schemas", "additionalProperties: false enforcement", "Structured pocket.error/v3 + hints"], detail: "Clasp dispatches validated POST calls directly into Pocket’s public Python capability registry.", cmd: "pocket clasp --help" },
           { id: "pa-ws", repo: "external", x: 55, y: 365, w: 290, h: 185, title: "Authorized Workspace Roots", tag: "--workspace ALIAS=PATH[:ro]", lines: ["Multi-workspace aliases + read-only flags", ".wav / .flac media, .aural SQLite stores", "Content-addressed store_root directories"], detail: "Every file parameter and media stream is path-canonicalized and confined strictly inside declared workspace roots.", cmd: "pocket clasp --workspace main=./music --workspace ref=./archive:ro" },
           { id: "pa-design", repo: "pocket-apps", x: 55, y: 615, w: 290, h: 185, title: "Shared Pocket Studio UI System", tag: "shared/pocket-ui.css · pip.svg", lines: ["Atkinson Hyperlegible Next + monospace", "Archival paper, ink blue & terracotta clay", "4 CSS evidence pills: green/ochre/plum/teal"], detail: "scripts/sync_shared.py keeps pocket-ui.css byte-identical across all 6 standalone app folders (verified in CI).", cmd: "python3 scripts/sync_shared.py --check" },
 
@@ -1331,6 +1307,7 @@
       { repo: "dsp-lab", kind: "Provider Suite", name: "adapters/python & dsplab.preset/v1", meta: "Rust vs. C++ Parity Harness", desc: "Zero-dep ctypes RenderEngine (timed MIDI + automation), ProcessorChain, O(1) StreamingWavWriter, and 4 cross-target factory JSON presets.", cmd: "python3 adapters/python/tests/test_dsp_quality.py" },
       { repo: "dsp-lab", kind: "Web Studio", name: "SAB AudioWorklet + WebMIDI + X/Y Studio", meta: "Lock-Free Atomics Oscilloscope", desc: "Zero-GC Rust WASM AudioWorklet streaming telemetry via SharedArrayBuffer Atomics to a 60fps scope with WebMIDI MPE, X/Y expressive pad & #patch sharing.", cmd: "node adapters/typescript/web-demo/serve.mjs" },
       { repo: "pocket", kind: "Provider Suite", name: "Chalk (separate / transcribe / export / promote)", meta: "VQT + BasicPitch ONNX + AURAL Reconcile", desc: "Separates, transcribes (monophonic, 36-bin/oct VQT iter_harm_sub_v1, multiband drums, tonal_focus, horns_focus), AURAL-reconciles, and engraves SMF/ABC/MusicXML scores.", cmd: "pocket chalk-transcribe --spec @chalk.json" },
+      { repo: "pocket", kind: "Provider Suite", name: "ALS Integrity, Render Delivery, Grid/Flam & Crate Gates", meta: "6 Adoption v1 Capabilities · Live 12 & AURAL", desc: "4-gate Live 12 validate_als_integrity, start-to-EOF verify_render_delivery, analyze_grid_stability, measure_overlap_flams, recommend_harmonic_pitch_shift & audit_crate_candidates.", cmd: "pocket verify-render-delivery --spec '{\"path\":\"./master.wav\",\"max_peak_dbfs\":-1.0}'" },
       { repo: "amadeus", kind: "Rust Crate", name: "amadeus-xenharmonic", meta: "u128 5..128-EDO · MOS & CPS", desc: "Erv Wilson Moment-of-Symmetry (MOS) scales, Combination Product Sets (Hexany/Eikosany), and rank-2 Regular Temperaments with exact comma-vanishing proofs.", cmd: "cargo test -p amadeus-xenharmonic" },
       { repo: "amadeus", kind: "Provider Suite", name: "amadeus-mcp (10 Deterministic MCP Tools)", meta: "JSON-RPC 2.0 (2024-11-05) · stdio & WASM", desc: "Zero-hallucination MCP server exposing Florid counterpoint verification, figured bass, PS13s1+VoSA, Spiral/Tonnetz, GTTM reduction, MOS/EDO, Forte & MIDI 2.0/MTS.", cmd: "cargo run --release -p amadeus-mcp" },
       { repo: "amadeus", kind: "Rust Crate", name: "amadeus-ml (WAV-to-Score Sidecar)", meta: "Weight-Free CQT + Klapuri (ADR-010)", desc: "Out-of-core polyphonic WAV/PCM transcriber (CQT + 2nd..6th overtone peeling + ExternalSidecarFrameSpec) piping into PS13s1 → VoSA → MusicXML 4.0 & ABC 2.1.", cmd: "cargo test -p amadeus-ml" },

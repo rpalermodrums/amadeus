@@ -40,37 +40,63 @@ Named after **Wolfgang Amadeus Mozart**, `amadeus` models pitch, harmony, voice 
 ```mermaid
 flowchart LR
     Core["amadeus-core\n(Pure Rust, #![forbid(unsafe_code)])"]
-    Score["amadeus-score\n(ScoreTree DOM)"]
-    IO["amadeus-io\n(MIDI/MPE, MusicXML, **kern, .rntxt, LilyPond, WAV)"]
+    Xen["amadeus-xenharmonic\n(5..=128-EDO, MOS, Wilson CPS, Regular Temp.)"]
+    Score["amadeus-score\n(ScoreTree DOM v2 & Repeat Unroller)"]
+    IO["amadeus-io\n(MIDI/MPE, .midi2 UMP, MTS .syx, OSC, MusicXML, .abc, .mei, **kern, .rntxt, .ly, WAV, jam_packet)"]
     Audio["amadeus-audio\n(7-patch Synth, Drums, Reverb, SF2)"]
-    CLI["amadeus-cli\n(Terminal Tool)"]
+    ML["amadeus-ml\n(CQT + Overtone Peeling Audio-to-Score Sidecar)"]
+    Corpus["amadeus-corpus\n(32-Work Four-Century Empirical Harness)"]
+    MCP["amadeus-mcp\n(10-Tool MCP JSON-RPC 2.0 Server)"]
+    CLI["amadeus-cli\n(26-Subcommand Terminal Tool)"]
     Wasm["amadeus-wasm\n+ packages/amadeus-ts"]
     Py["amadeus-py\n(PyO3 + .pyi stubs)"]
-    Worklet["amadeus-worklet\n(Real-Time WASM Synth)"]
-    Plug["amadeus-plug\n(CLAP + VST3 MIDI-FX)"]
+    Worklet["amadeus-worklet\n(6-Bus 32-Voice WASM Synth)"]
+    Plug["amadeus-plug\n(CLAP + VST3 MIDI-FX, Editor GUI, MTS-ESP)"]
 
+    Core --> Xen
     Core --> Score
     Core --> IO
     Score --> IO
     Core --> Audio
     IO --> Audio
+    Core --> ML
+    Score --> ML
+    IO --> ML
+    Core --> Corpus
+    IO --> Corpus
+    Core --> MCP
+    Xen --> MCP
+    IO --> MCP
     Audio --> CLI
+    Xen --> CLI
+    ML --> CLI
+    Corpus --> CLI
+    MCP --> CLI
     Audio --> Wasm
+    Xen --> Wasm
+    ML --> Wasm
+    Corpus --> Wasm
+    MCP --> Wasm
     Audio --> Py
+    Xen --> Py
+    ML --> Py
+    Corpus --> Py
+    MCP --> Py
     Core --> Plug
-    Worklet -. "AudioWorklet Processor" .-> Wasm
+    IO --> Plug
+    Worklet -. "6-Bus AudioWorklet Processor" .-> Wasm
 ```
 
 ## Workspace Map
 
 | Crate / Package | Purpose | Safety / Target |
 | :--- | :--- | :--- |
-| [`crates/amadeus-core`](crates/amadeus-core) | Pure algebraic music theory (pitches, intervals, chords, scales, keys, harmony, counterpoint, figured bass, PCSet/Forte, PS13s1, Spiral Array, VoSA, tunings, fretboard) | `#![forbid(unsafe_code)]`, native + `wasm32` |
+| [`crates/amadeus-core`](crates/amadeus-core) | Pure algebraic music theory (pitches, intervals, chords, scales, keys, harmony, counterpoint, figured bass, PCSet/Forte, PS13s1, Spiral Array, VoSA, GTTM/Schenker `reduction`, tunings, fretboard) | `#![forbid(unsafe_code)]`, native + `wasm32` |
 | [`crates/amadeus-xenharmonic`](crates/amadeus-xenharmonic) | Optional xenharmonic theory (`u128` `5..=128`-EDO `EdoSet`, Erv Wilson MOS & CPS Hexany/Eikosany, rank-2 Regular Temperaments) | `#![forbid(unsafe_code)]`, native + `wasm32` |
-| [`crates/amadeus-score`](crates/amadeus-score) | Hierarchical `ScoreTree` DOM (`Score -> Part -> Measure -> Voice -> ScoreItem`) with exact tie chains | `#![forbid(unsafe_code)]`, native + `wasm32` |
-| [`crates/amadeus-io`](crates/amadeus-io) | Standard & MPE MIDI, **MIDI 2.0 UMP (`SMF2CLIP` / `.midi2`)**, MTS `.syx`, OSC 1.0, MusicXML, Humdrum `**kern`, RomanText (`.rntxt`), LilyPond, and WAV codecs | `#![forbid(unsafe_code)]`, native + `wasm32` |
+| [`crates/amadeus-score`](crates/amadeus-score) | Hierarchical `ScoreTree` DOM v2 (`Score -> Part -> Measure -> Voice -> ScoreItem`) with exact tie chains & `unroll_repeats()` | `#![forbid(unsafe_code)]`, native + `wasm32` |
+| [`crates/amadeus-io`](crates/amadeus-io) | Standard & MPE MIDI, **MIDI 2.0 UMP (`SMF2CLIP` / `.midi2`)**, MTS `.syx`, OSC 1.0, MusicXML 4.0, ABC 2.1 (`.abc`), MEI 5.0 (`.mei`), Humdrum `**kern`, RomanText (`.rntxt`), LilyPond, WAV, and `<64 B` WebRTC `jam_packet` codecs | `#![forbid(unsafe_code)]`, native + `wasm32` |
 | [`crates/amadeus-audio`](crates/amadeus-audio) | Zero-asset 7-patch studio synthesizer, multi-groove drums, room reverb, optional SF2 (`rustysynth`), native `cpal`/`rodio` playback | Native + `wasm32` (`--no-default-features`) |
-| [`crates/amadeus-cli`](crates/amadeus-cli) | Terminal CLI for instant playback, voice leading, Tonnetz paths, figured bass, PC sets, PS13s1 spelling, and score analysis | Native binary |
+| [`crates/amadeus-cli`](crates/amadeus-cli) | 26-subcommand terminal CLI for instant playback, voice leading, Tonnetz, 1st–5th counterpoint, figured bass, PCSet/ToneRow, PS13s1, Spiral Array, VoSA, xenharmonic/MIDI 2.0/MTS export, GTTM `reduce`, `.abc`/`.mei` `convert`, WAV transcription, `mcp-call`, and `corpus-summary` | Native binary |
 | [`crates/amadeus-wasm`](crates/amadeus-wasm) | `wasm-bindgen` bindings exposing core theory, score DOM, notation I/O, and audio PCM rendering to browsers & JS runtimes | `wasm32-unknown-unknown` |
 | [`crates/amadeus-worklet`](crates/amadeus-worklet) | Ultra-lightweight (`~50 KB`, `0` imports) zero-allocation C-ABI Rust→WASM 32-voice **6-bus** jazz band `AudioWorklet` synth with 512-slot sample-accurate scheduler & VU peaks | `wasm32-unknown-unknown` + native tests |
 | [`crates/amadeus-plug`](crates/amadeus-plug) | Native **CLAP & VST3** MIDI-FX plugin (`nih-plug`) with lock-free `Editor` GUI, live `MTS-ESP` Master IPC, Tonnetz `P`/`L`/`R`, and MPE | Native DAW plugin (`cdylib`) |
@@ -140,7 +166,7 @@ cargo run -p amadeus-cli -- analyze-file path/to/chorale.krn
 cargo run -p amadeus-cli -- separate-voices path/to/chorale.krn --max-voices 4
 ```
 
-### Python (`PyO3` / `maturin`, v0.2 with Rayon Parallel Corpus Batch)
+### Python (`PyO3` / `maturin`, `amadeus-music` `v1.0.0` with Rayon Parallel Corpus Batch)
 
 ```bash
 maturin develop --manifest-path crates/amadeus-py/Cargo.toml --release
@@ -170,7 +196,7 @@ cp crates/amadeus-worklet/target/wasm32-unknown-unknown/release/amadeus_worklet.
 
 Serve the repository over HTTP (e.g. `python3 -m http.server 8089`) and open:
 - **[`packages/amadeus-ts/demo/index.html`](packages/amadeus-ts/demo/index.html)** — Interactive Chord, Voice-Leading, Fretboard & Score Explorer
-- **[`packages/amadeus-ts/demo/lab.html`](packages/amadeus-ts/demo/lab.html)** — Tonnetz Composer, Species Counterpoint Engraver (1st/2nd/4th species), Microtonal Tuning Bench with live Rust/WASM `AudioWorklet`, and Forte Set-Class Explorer
+- **[`packages/amadeus-ts/demo/lab.html`](packages/amadeus-ts/demo/lab.html)** — Tonnetz Composer, Species Counterpoint Engraver (Fux 1st–5th Florid species), 6-Bus Ensemble `AudioWorklet` v2 Strip, Chew 3D Spiral Array & `VoSA` Voice Separator, Xenharmonic MOS/CPS + `.midi2`/`.syx` Tuning Bench, SoundFont2 (`.sf2`) Auditioner, GTTM/Schenker Structural Reduction, ABC/MEI + Repeat Unroller, `amadeus-plug` GUI & `MTS-ESP` Preview, `amadeus-mcp` Tool Explorer, Polyphonic `.wav` Transcriber, and Forte Set-Class Explorer
 
 ### DAW Plugin (CLAP & VST3)
 
