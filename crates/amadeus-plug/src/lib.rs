@@ -6,7 +6,11 @@
 //! a lock-free native `Editor` GUI (Tonnetz + Chew 3D Spiral Array tensile strain), and live
 //! ODDSound `MTS-ESP` Master IPC broadcasting.
 
-#![allow(semicolon_in_expressions_from_macros)]
+#![allow(
+    unknown_lints,
+    semicolon_in_expressions_from_macros,
+    semicolon_in_expressions_from_non_local_macros
+)]
 
 pub mod gui;
 pub mod mts_master;
