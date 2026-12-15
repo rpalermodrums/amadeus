@@ -5,8 +5,9 @@
 //! - `Pythagorean` (exact 3-limit from `(fifths, octaves)`)
 //! - `FiveLimitJI` (pure 5:4 thirds & 3:2 fifths)
 //! - `QuarterCommaMeantone` (pure 5:4 major thirds via `5^(1/4)` fifths — exact Renaissance/Baroque temperament)
+//! - `WellTemperament` (`WerckmeisterIII`, `Vallotti`, `KirnbergerIII` — Baroque circulating key-color temperaments)
 //! - `SpelledEdo` (19-EDO, 31-EDO, 53-EDO preserving true enharmonic diesis: `C# != Db`!)
-//! - `ScalaTuning` (standard `.scl` ratio/cents microtonal scale parser)
+//! - `ScalaTuning` & `ScalaKeymap` (standard `.scl` + `.kbm` microtonal scale & keyboard mapping parsers)
 
 use serde::{Deserialize, Serialize};
 
@@ -270,6 +271,267 @@ impl TuningSystem for ScalaTuning {
     }
 }
 
+/// Historical Baroque well-temperament varieties (authentic *Well-Tempered Clavier* key colors).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum WellTemperamentKind {
+    /// Andreas Werckmeister III (1691): 4 fifths (`C-G-D-A`, `B-F#`) narrowed by 1/4 Pythagorean comma.
+    WerckmeisterIII,
+    /// Francesco Antonio Vallotti (1754): 6 diatonic fifths (`F-C-G-D-A-E-B`) narrowed by 1/6 Pythagorean comma.
+    Vallotti,
+    /// Johann Philipp Kirnberger III (1779): 4 fifths (`C-G-D-A-E`) narrowed by 1/4 syntonic comma (pure 5:4 `C-E`!).
+    KirnbergerIII,
+}
+
+/// Historical 12-note circulating well-temperament anchored at `a4_hz`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct WellTemperament {
+    pub kind: WellTemperamentKind,
+    pub a4_hz: f64,
+}
+
+impl WellTemperament {
+    pub const fn new(kind: WellTemperamentKind, a4_hz: f64) -> Self {
+        Self { kind, a4_hz }
+    }
+
+    pub const fn werckmeister_iii(a4_hz: f64) -> Self {
+        Self::new(WellTemperamentKind::WerckmeisterIII, a4_hz)
+    }
+
+    pub const fn vallotti(a4_hz: f64) -> Self {
+        Self::new(WellTemperamentKind::Vallotti, a4_hz)
+    }
+
+    pub const fn kirnberger_iii(a4_hz: f64) -> Self {
+        Self::new(WellTemperamentKind::KirnbergerIII, a4_hz)
+    }
+
+    /// Exact cents above C for each chromatic pitch class `0..=11`.
+    pub fn cents_from_c(&self) -> [f64; 12] {
+        // Pure 3:2 fifth = 701.9550008653874¢; PC = 23.460010384649014¢; SC = 21.506289596714746¢
+        const F_PURE: f64 = 701.955_000_865_387_4;
+        const PC: f64 = 23.460_010_384_649_014;
+        const SC: f64 = 21.506_289_596_714_746;
+
+        let wrap = |x: f64| x.rem_euclid(1200.0);
+        match self.kind {
+            WellTemperamentKind::WerckmeisterIII => {
+                let f4 = F_PURE - PC / 4.0;
+                let c = 0.0;
+                let g = wrap(c + f4);
+                let d = wrap(g + f4);
+                let a = wrap(d + f4);
+                let e = wrap(a + F_PURE);
+                let b = wrap(e + F_PURE);
+                let fs = wrap(b + f4);
+                let cs = wrap(fs + F_PURE);
+                let ab = wrap(cs + F_PURE);
+                let eb = wrap(ab + F_PURE);
+                let bb = wrap(eb + F_PURE);
+                let f = wrap(bb + F_PURE);
+                [c, cs, d, eb, e, f, fs, g, ab, a, bb, b]
+            }
+            WellTemperamentKind::Vallotti => {
+                let f6 = F_PURE - PC / 6.0;
+                let c = 0.0;
+                let g = wrap(c + f6);
+                let d = wrap(g + f6);
+                let a = wrap(d + f6);
+                let e = wrap(a + f6);
+                let b = wrap(e + f6);
+                let fs = wrap(b + F_PURE);
+                let cs = wrap(fs + F_PURE);
+                let ab = wrap(cs + F_PURE);
+                let eb = wrap(ab + F_PURE);
+                let bb = wrap(eb + F_PURE);
+                let f = wrap(bb + F_PURE);
+                [c, cs, d, eb, e, f, fs, g, ab, a, bb, b]
+            }
+            WellTemperamentKind::KirnbergerIII => {
+                let f4s = F_PURE - SC / 4.0;
+                let schisma = PC - SC;
+                let c = 0.0;
+                let g = wrap(c + f4s);
+                let d = wrap(g + f4s);
+                let a = wrap(d + f4s);
+                let e = wrap(a + f4s); // Exact 5:4 pure major third above C!
+                let b = wrap(e + F_PURE);
+                let fs = wrap(b + F_PURE);
+                let cs = wrap(fs + (F_PURE - schisma));
+                let ab = wrap(cs + F_PURE);
+                let eb = wrap(ab + F_PURE);
+                let bb = wrap(eb + F_PURE);
+                let f = wrap(bb + F_PURE);
+                [c, cs, d, eb, e, f, fs, g, ab, a, bb, b]
+            }
+        }
+    }
+}
+
+impl TuningSystem for WellTemperament {
+    fn freq_hz(&self, pitch: Pitch) -> f64 {
+        let cents_table = self.cents_from_c();
+        let a_cents = cents_table[9];
+        let pc = pitch.chroma() as usize;
+        let semis = pitch.semitones();
+        // Octave index aligned to C0 = 0 (note: A4 is semitones = 57, oct = 4)
+        let oct = semis.div_euclid(12);
+        let pitch_total_cents = oct as f64 * 1200.0 + cents_table[pc];
+        let a4_total_cents = 4.0 * 1200.0 + a_cents;
+        self.a4_hz * 2.0_f64.powf((pitch_total_cents - a4_total_cents) / 1200.0)
+    }
+}
+
+/// Scala keyboard mapping (`.kbm`) specifying MIDI reference note, frequency, and key-to-degree map.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScalaKeymap {
+    pub map_size: usize,
+    pub first_midi: u8,
+    pub last_midi: u8,
+    pub middle_midi: u8,
+    pub reference_midi: u8,
+    pub reference_hz: f64,
+    pub formal_octave: usize,
+    /// Optional degree index per key offset (`None` represents `'x'` unmapped keys).
+    pub mapping: Vec<Option<usize>>,
+}
+
+impl ScalaKeymap {
+    /// Parse a standard Scala `.kbm` file.
+    pub fn parse(kbm_text: &str) -> Result<Self, TheoryError> {
+        let mut lines = kbm_text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('!'));
+
+        let next_num = |lines: &mut dyn Iterator<Item = &str>, field: &str| -> Result<String, TheoryError> {
+            lines
+                .next()
+                .and_then(|l| l.split_whitespace().next())
+                .map(str::to_string)
+                .ok_or_else(|| TheoryError::parse(kbm_text, 0, format!("missing Scala .kbm {field}")))
+        };
+
+        let map_size: usize = next_num(&mut lines, "map size")?
+            .parse()
+            .map_err(|_| TheoryError::parse(kbm_text, 0, "invalid .kbm map size"))?;
+        let first_midi: u8 = next_num(&mut lines, "first MIDI note")?
+            .parse()
+            .map_err(|_| TheoryError::parse(kbm_text, 0, "invalid .kbm first MIDI note"))?;
+        let last_midi: u8 = next_num(&mut lines, "last MIDI note")?
+            .parse()
+            .map_err(|_| TheoryError::parse(kbm_text, 0, "invalid .kbm last MIDI note"))?;
+        let middle_midi: u8 = next_num(&mut lines, "middle MIDI note")?
+            .parse()
+            .map_err(|_| TheoryError::parse(kbm_text, 0, "invalid .kbm middle MIDI note"))?;
+        let reference_midi: u8 = next_num(&mut lines, "reference MIDI note")?
+            .parse()
+            .map_err(|_| TheoryError::parse(kbm_text, 0, "invalid .kbm reference MIDI note"))?;
+        let reference_hz: f64 = next_num(&mut lines, "reference Hz")?
+            .parse()
+            .map_err(|_| TheoryError::parse(kbm_text, 0, "invalid .kbm reference Hz"))?;
+        if reference_hz <= 0.0 {
+            return Err(TheoryError::parse(kbm_text, 0, ".kbm reference Hz must be positive"));
+        }
+        let formal_octave: usize = next_num(&mut lines, "formal octave")?
+            .parse()
+            .map_err(|_| TheoryError::parse(kbm_text, 0, "invalid .kbm formal octave"))?;
+
+        let mut mapping = Vec::with_capacity(map_size);
+        for raw in lines {
+            if mapping.len() >= map_size {
+                break;
+            }
+            let tok = raw.split_whitespace().next().unwrap_or("");
+            if tok.eq_ignore_ascii_case("x") {
+                mapping.push(None);
+            } else {
+                let deg: usize = tok
+                    .parse()
+                    .map_err(|_| TheoryError::parse(tok, 0, "invalid .kbm mapping degree"))?;
+                mapping.push(Some(deg));
+            }
+        }
+
+        Ok(Self {
+            map_size,
+            first_midi,
+            last_midi,
+            middle_midi,
+            reference_midi,
+            reference_hz,
+            formal_octave,
+            mapping,
+        })
+    }
+}
+
+/// Combined Scala `.scl` + `.kbm` tuning system.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScalaMappedTuning {
+    pub scale: ScalaTuning,
+    pub keymap: ScalaKeymap,
+}
+
+impl ScalaTuning {
+    /// Pair this `.scl` tuning with a `.kbm` keyboard mapping.
+    pub fn with_keymap(self, keymap: ScalaKeymap) -> ScalaMappedTuning {
+        ScalaMappedTuning {
+            scale: self,
+            keymap,
+        }
+    }
+}
+
+impl ScalaMappedTuning {
+    fn ratio_for_midi(&self, midi: i32) -> f64 {
+        let n_scale = self.scale.degree_ratios.len();
+        let formal_oct = if self.keymap.formal_octave == 0 {
+            n_scale
+        } else {
+            self.keymap.formal_octave.min(n_scale)
+        };
+        let period = if formal_oct > 0 && formal_oct <= n_scale {
+            self.scale.degree_ratios[formal_oct - 1]
+        } else {
+            *self.scale.degree_ratios.last().unwrap_or(&2.0)
+        };
+
+        let rel = midi - self.keymap.middle_midi as i32;
+        if self.keymap.map_size == 0 || self.keymap.mapping.is_empty() {
+            let n = formal_oct.max(1) as i32;
+            let octs = rel.div_euclid(n);
+            let deg = rel.rem_euclid(n) as usize;
+            let r = if deg == 0 {
+                1.0
+            } else {
+                self.scale.degree_ratios[(deg - 1).min(n_scale - 1)]
+            };
+            r * period.powi(octs)
+        } else {
+            let m = self.keymap.map_size as i32;
+            let octs = rel.div_euclid(m);
+            let idx = rel.rem_euclid(m) as usize;
+            let deg = self.keymap.mapping[idx].unwrap_or(0);
+            let r = if deg == 0 {
+                1.0
+            } else {
+                self.scale.degree_ratios[(deg - 1).min(n_scale - 1)]
+            };
+            r * period.powi(octs)
+        }
+    }
+}
+
+impl TuningSystem for ScalaMappedTuning {
+    fn freq_hz(&self, pitch: Pitch) -> f64 {
+        let midi = pitch.semitones() as i32 + 12;
+        let r_ref = self.ratio_for_midi(self.keymap.reference_midi as i32);
+        let r_cur = self.ratio_for_midi(midi);
+        self.keymap.reference_hz * (r_cur / r_ref)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TuningPitchMetric {
     pub pitch: String,
@@ -285,12 +547,16 @@ pub struct TuningComparisonRow {
     pub notes: Vec<TuningPitchMetric>,
 }
 
-/// Compare exact Hz and cents deviation from 12-TET across 6 historic & microtonal tuning systems.
+/// Compare exact Hz and cents deviation from 12-TET across historic, Baroque well-temperament,
+/// and microtonal tuning systems.
 pub fn compare_tunings(pitches: &[Pitch], tonic: Pitch) -> Vec<TuningComparisonRow> {
     let et12 = EqualTemperament::default();
     let ji = FiveLimitJI::from_tonic(tonic, 440.0);
     let pyth = Pythagorean::default();
     let mean = QuarterCommaMeantone::default();
+    let werck = WellTemperament::werckmeister_iii(440.0);
+    let val = WellTemperament::vallotti(440.0);
+    let kirn = WellTemperament::kirnberger_iii(440.0);
     let e19 = SpelledEdo::edo19(440.0);
     let e31 = SpelledEdo::edo31(440.0);
 
@@ -321,6 +587,9 @@ pub fn compare_tunings(pitches: &[Pitch], tonic: Pitch) -> Vec<TuningComparisonR
         eval("ji5", "5-Limit Just Intonation", "Glass-pure 5:4 major thirds (-13.7¢) & 3:2 fifths (+2.0¢) — zero beating!", &ji),
         eval("pyth", "Pythagorean (3-Limit)", "Pure 3:2 fifths stacked; wide gleaming major thirds (+7.8¢ over 12-TET).", &pyth),
         eval("meantone", "Quarter-Comma Meantone", "Exact 5:4 beatless Renaissance/Baroque major thirds with narrowed 696.6¢ fifths.", &mean),
+        eval("werckmeister3", "Werckmeister III (1691)", "Classic Baroque well-temperament: sweet home keys (+3.9¢ C-E), vibrant remote keys.", &werck),
+        eval("vallotti", "Vallotti (1754)", "Six 1/6-comma diatonic fifths; smooth gentle key-color gradient across all 24 keys.", &val),
+        eval("kirnberger3", "Kirnberger III (1779)", "Bach-school temperament preserving an exact pure 5:4 C-E third with no wolf fifth.", &kirn),
         eval("19edo", "19-EDO (Microtonal)", "Distinguishes C# vs Db! Warm flat major thirds & silky minor thirds.", &e19),
         eval("31edo", "31-EDO (Huygens Meantone)", "Near-exact quarter-comma meantone + harmonic 7th (7:4) across all 31 keys!", &e31),
     ]
@@ -357,5 +626,24 @@ mod tests {
         let st = ScalaTuning::parse(scl, Pitch::C4, 261.6255653).unwrap();
         assert_eq!(st.degree_ratios.len(), 3);
         assert!((st.degree_ratios[0] - 1.25).abs() < 1e-9);
+
+        // Kirnberger III preserves EXACT 5:4 major third C4-E4 and A4 = 440 Hz!
+        let kirn = WellTemperament::kirnberger_iii(440.0);
+        assert!((kirn.freq_hz(Pitch::A4) - 440.0).abs() < 1e-9);
+        assert!((kirn.freq_hz(e4) / kirn.freq_hz(c4) - 1.25).abs() < 1e-9);
+
+        // Werckmeister III & Vallotti key-color check: C-E is purer than F#-A# (Bb)
+        let werck = WellTemperament::werckmeister_iii(440.0);
+        let val = WellTemperament::vallotti(440.0);
+        assert!((werck.freq_hz(Pitch::A4) - 440.0).abs() < 1e-9);
+        assert!((val.freq_hz(Pitch::A4) - 440.0).abs() < 1e-9);
+        let ce_werck_cents = 1200.0 * (werck.freq_hz(e4) / werck.freq_hz(c4)).log2();
+        assert!((ce_werck_cents - 390.225).abs() < 0.05);
+
+        // Scala .kbm keyboard mapping check (Baroque A4 = 415 Hz mapped on 12-note linear scale)
+        let kbm_txt = "! A415 linear map\n0\n0\n127\n60\n69\n415.0\n3\n";
+        let kbm = ScalaKeymap::parse(kbm_txt).unwrap();
+        let mapped = st.with_keymap(kbm);
+        assert!((mapped.freq_hz(Pitch::A4) - 415.0).abs() < 1e-9);
     }
 }

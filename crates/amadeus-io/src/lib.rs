@@ -1,10 +1,13 @@
-//! Pure-Rust MIDI, MusicXML, LilyPond, and WAV serialization for `amadeus` (WASM-compatible).
+//! Pure-Rust MIDI (including MPE microtonal & PS13s1 spelled decode), MusicXML, RomanText,
+//! Humdrum `**kern`, LilyPond, and WAV serialization for `amadeus` (WASM-compatible).
 
 #![forbid(unsafe_code)]
 
+pub mod kern;
 pub mod lilypond;
 pub mod midi;
 pub mod musicxml;
+pub mod romantext;
 pub mod wav;
 
 use thiserror::Error;
@@ -15,16 +18,22 @@ pub enum IoError {
     Midi(String),
     #[error("MusicXML error: {0}")]
     MusicXml(String),
+    #[error("RomanText error: {0}")]
+    RomanText(String),
+    #[error("Humdrum **kern error: {0}")]
+    Kern(String),
     #[error("WAV error: {0}")]
     Wav(String),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 }
 
+pub use kern::{decode_kern, encode_kern, pitch_to_kern, DecodedKern};
 pub use lilypond::{encode_lilypond, pitch_to_lilypond};
 pub use midi::{
-    apply_swing_qn, decode_midi_bytes, decode_midi_pitched, encode_midi_bytes, MidiOptions,
-    NoteEvent,
+    apply_swing_qn, decode_midi_bytes, decode_midi_pitched, decode_midi_spelled, encode_midi_bytes,
+    encode_mpe_midi_bytes, MidiOptions, MpeOptions, NoteEvent,
 };
 pub use musicxml::{decode_musicxml, encode_musicxml, DecodedMusicXml};
+pub use romantext::{decode_romantext, encode_romantext, RomanTextScore, RomanTextSpan};
 pub use wav::{encode_wav_bytes, write_wav_file};

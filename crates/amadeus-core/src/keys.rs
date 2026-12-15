@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::chords::{Chord, ChordQuality};
 use crate::error::TheoryError;
 use crate::pitch::{Interval, Pitch, SpelledPitchClass, SpellingPreference};
+use crate::rhythm::{Rational, Timeline};
 use crate::scales::Scale;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -258,7 +259,47 @@ impl FromStr for Key {
     }
 }
 
-/// Ranked key-detection result returned by `find_key` (Krumhansl-Schmuckler tonal profile correlation).
+/// Tonal pitch-class hierarchy profiles for key-finding correlation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum KeyProfile {
+    /// Krumhansl & Kessler (1982) perceptual probe-tone hierarchy.
+    #[default]
+    KrumhanslKessler,
+    /// Temperley (2007) empirical Kostka-Payne common-practice corpus weights.
+    TemperleyKostkaPayne,
+    /// Bellman (2005) / Budge (1943) classical harmonic distribution weights.
+    BellmanBudge,
+}
+
+impl KeyProfile {
+    pub fn weights(self) -> (&'static [f64; 12], &'static [f64; 12]) {
+        const KK_MAJ: [f64; 12] = [
+            6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88,
+        ];
+        const KK_MIN: [f64; 12] = [
+            6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17,
+        ];
+        const TKP_MAJ: [f64; 12] = [
+            0.748, 0.060, 0.488, 0.082, 0.670, 0.460, 0.096, 0.715, 0.104, 0.366, 0.057, 0.400,
+        ];
+        const TKP_MIN: [f64; 12] = [
+            0.712, 0.084, 0.474, 0.618, 0.049, 0.460, 0.105, 0.747, 0.404, 0.067, 0.133, 0.330,
+        ];
+        const BB_MAJ: [f64; 12] = [
+            16.80, 0.86, 12.95, 1.41, 13.49, 11.93, 1.25, 20.28, 1.80, 8.04, 0.62, 10.57,
+        ];
+        const BB_MIN: [f64; 12] = [
+            18.16, 0.69, 12.99, 13.34, 1.07, 11.15, 1.38, 21.07, 7.49, 1.53, 0.92, 10.21,
+        ];
+        match self {
+            KeyProfile::KrumhanslKessler => (&KK_MAJ, &KK_MIN),
+            KeyProfile::TemperleyKostkaPayne => (&TKP_MAJ, &TKP_MIN),
+            KeyProfile::BellmanBudge => (&BB_MAJ, &BB_MIN),
+        }
+    }
+}
+
+/// Ranked key-detection result returned by `find_key` / `find_key_with_profile`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KeyEstimate {
     pub key: Key,
@@ -267,15 +308,11 @@ pub struct KeyEstimate {
 }
 
 /// Detect the most likely Major or Natural Minor key from weighted pitch observations
-/// using the Krumhansl-Kessler tonal hierarchy profiles.
-pub fn find_key(weighted_pitches: &[(Pitch, f64)]) -> Vec<KeyEstimate> {
-    const MAJOR_PROFILE: [f64; 12] = [
-        6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88,
-    ];
-    const MINOR_PROFILE: [f64; 12] = [
-        6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17,
-    ];
-
+/// using the selected tonal hierarchy `profile`.
+pub fn find_key_with_profile(
+    weighted_pitches: &[(Pitch, f64)],
+    profile: KeyProfile,
+) -> Vec<KeyEstimate> {
     let mut hist = [0.0_f64; 12];
     for &(p, w) in weighted_pitches {
         hist[p.chroma() as usize] += w.max(0.0);
@@ -283,7 +320,23 @@ pub fn find_key(weighted_pitches: &[(Pitch, f64)]) -> Vec<KeyEstimate> {
     if hist.iter().all(|&x| x == 0.0) {
         return Vec::new();
     }
+    let mut out = key_correlations_from_hist(&hist, profile);
+    out.sort_by(|a, b| {
+        b.correlation
+            .partial_cmp(&a.correlation)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    out
+}
 
+/// Detect the most likely Major or Natural Minor key from weighted pitch observations
+/// using the Krumhansl-Kessler tonal hierarchy profiles.
+pub fn find_key(weighted_pitches: &[(Pitch, f64)]) -> Vec<KeyEstimate> {
+    find_key_with_profile(weighted_pitches, KeyProfile::KrumhanslKessler)
+}
+
+fn key_correlations_from_hist(hist: &[f64; 12], profile: KeyProfile) -> Vec<KeyEstimate> {
+    let (maj_profile, min_profile) = profile.weights();
     let mut out = Vec::with_capacity(24);
     for tonic_pc in 0..12u8 {
         let tonic = SpelledPitchClass::from_chroma(tonic_pc, SpellingPreference::Neutral);
@@ -293,19 +346,146 @@ pub fn find_key(weighted_pitches: &[(Pitch, f64)]) -> Vec<KeyEstimate> {
         }
         out.push(KeyEstimate {
             key: Key::major(tonic),
-            correlation: pearson(&rotated, &MAJOR_PROFILE),
+            correlation: pearson(&rotated, maj_profile),
         });
         out.push(KeyEstimate {
             key: Key::minor(tonic),
-            correlation: pearson(&rotated, &MINOR_PROFILE),
+            correlation: pearson(&rotated, min_profile),
         });
     }
-    out.sort_by(|a, b| {
-        b.correlation
-            .partial_cmp(&a.correlation)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
     out
+}
+
+/// Contiguous local key region detected by Viterbi modulation tracking (`track_local_keys`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LocalKeyRegion {
+    pub start_beat: f64,
+    pub end_beat: f64,
+    pub key: Key,
+    pub correlation: f64,
+}
+
+/// Track modulating local keys across a `Timeline<Pitch>` via 24-state Viterbi DP.
+///
+/// Maximizes per-window Pearson correlation minus `switch_penalty * (1.0 + 0.15 * circle_of_fifths_dist)`
+/// when modulating between keys, then merges consecutive windows sharing the same key.
+pub fn track_local_keys(
+    notes: &Timeline<Pitch>,
+    window_beats: Rational,
+    profile: KeyProfile,
+    switch_penalty: f64,
+) -> Vec<LocalKeyRegion> {
+    if notes.is_empty() {
+        return Vec::new();
+    }
+    let step = window_beats.max(Rational::ONE);
+    let total = notes.total_duration().max(step);
+    let num_windows = (total.to_f64() / step.to_f64()).ceil().max(1.0) as usize;
+
+    // Build 24 canonical keys in fixed index order [0..24)
+    let mut keys_24: Vec<Key> = Vec::with_capacity(24);
+    for tonic_pc in 0..12u8 {
+        let tonic = SpelledPitchClass::from_chroma(tonic_pc, SpellingPreference::Neutral);
+        keys_24.push(Key::major(tonic));
+        keys_24.push(Key::minor(tonic));
+    }
+
+    // Per-window correlation table [window][24]
+    let mut corrs: Vec<[f64; 24]> = Vec::with_capacity(num_windows);
+    let mut bounds: Vec<(f64, f64)> = Vec::with_capacity(num_windows);
+
+    for w in 0..num_windows {
+        let w_start = Rational::from_int(w as i64) * step;
+        let w_end = w_start + step;
+        let mut hist = [0.0_f64; 12];
+        for ev in notes.events() {
+            let ev_end = ev.end();
+            if ev_end <= w_start || ev.onset >= w_end {
+                continue;
+            }
+            let overlap = (ev_end.min(w_end) - ev.onset.max(w_start)).to_f64().max(0.05);
+            hist[ev.value.chroma() as usize] += overlap;
+        }
+        let mut row = [0.0_f64; 24];
+        if hist.iter().any(|&x| x > 0.0) {
+            let ests = key_correlations_from_hist(&hist, profile);
+            for (i, e) in ests.into_iter().enumerate() {
+                row[i] = e.correlation;
+            }
+        }
+        corrs.push(row);
+        bounds.push((w_start.to_f64(), w_end.to_f64()));
+    }
+
+    let penalty = switch_penalty.max(0.0);
+    let fifths_dist = |a: Key, b: Key| -> f64 {
+        let d = (a.signature_fifths() - b.signature_fifths()).rem_euclid(12);
+        d.min(12 - d) as f64
+    };
+
+    let mut dp = vec![[f64::NEG_INFINITY; 24]; num_windows];
+    let mut back = vec![[0usize; 24]; num_windows];
+
+    dp[0] = corrs[0];
+    for t in 1..num_windows {
+        for c in 0..24 {
+            let mut best_prev = 0usize;
+            let mut best_val = f64::NEG_INFINITY;
+            for p in 0..24 {
+                let trans = if p == c {
+                    0.0
+                } else {
+                    penalty * (1.0 + 0.15 * fifths_dist(keys_24[p], keys_24[c]))
+                };
+                let val = dp[t - 1][p] - trans + corrs[t][c];
+                if val > best_val {
+                    best_val = val;
+                    best_prev = p;
+                }
+            }
+            dp[t][c] = best_val;
+            back[t][c] = best_prev;
+        }
+    }
+
+    let mut chosen = vec![0usize; num_windows];
+    let mut best_last = 0usize;
+    let mut best_score = f64::NEG_INFINITY;
+    for s in 0..24 {
+        if dp[num_windows - 1][s] > best_score {
+            best_score = dp[num_windows - 1][s];
+            best_last = s;
+        }
+    }
+    chosen[num_windows - 1] = best_last;
+    for t in (1..num_windows).rev() {
+        chosen[t - 1] = back[t][chosen[t]];
+    }
+
+    // Merge consecutive windows sharing the same key
+    let mut regions: Vec<LocalKeyRegion> = Vec::new();
+    let mut i = 0;
+    while i < num_windows {
+        let state = chosen[i];
+        let start_beat = bounds[i].0;
+        let mut end_beat = bounds[i].1;
+        let mut corr_sum = corrs[i][state];
+        let mut count = 1usize;
+        while i + 1 < num_windows && chosen[i + 1] == state {
+            i += 1;
+            end_beat = bounds[i].1;
+            corr_sum += corrs[i][state];
+            count += 1;
+        }
+        regions.push(LocalKeyRegion {
+            start_beat,
+            end_beat,
+            key: keys_24[state],
+            correlation: ((corr_sum / count as f64) * 1000.0).round() / 1000.0,
+        });
+        i += 1;
+    }
+    regions
 }
 
 fn pearson(x: &[f64; 12], y: &[f64; 12]) -> f64 {
@@ -355,5 +535,56 @@ mod tests {
         let d_maj: Key = "D major".parse().unwrap();
         assert_eq!(d_maj.signature_fifths(), 2);
         assert_eq!(d_maj.spell_midi(66).unwrap().to_string(), "F#4");
+    }
+
+    #[test]
+    fn multi_profile_and_viterbi_modulation_tracking() {
+        use crate::rhythm::TimedEvent;
+
+        // Build a 3-section modulating piece: 8 beats C major -> 8 beats G major -> 8 beats A minor
+        let mut evs = Vec::new();
+        let add_chord = |evs: &mut Vec<TimedEvent<Pitch>>, onset: i64, dur: i64, notes: &[&str]| {
+            for s in notes {
+                evs.push(TimedEvent::new(
+                    Rational::from_int(onset),
+                    Rational::from_int(dur),
+                    s.parse().unwrap(),
+                ));
+            }
+        };
+        // Section 1: C major (beats 0..8)
+        add_chord(&mut evs, 0, 2, &["C3", "E4", "G4", "C5"]);
+        add_chord(&mut evs, 2, 2, &["F3", "A4", "C5", "F4"]);
+        add_chord(&mut evs, 4, 2, &["G2", "B3", "D4", "G4", "F4"]);
+        add_chord(&mut evs, 6, 2, &["C3", "E4", "G4", "C5"]);
+        // Section 2: G major (beats 8..16)
+        add_chord(&mut evs, 8, 2, &["G3", "B4", "D5", "G4"]);
+        add_chord(&mut evs, 10, 2, &["C3", "E4", "G4", "C5"]);
+        add_chord(&mut evs, 12, 2, &["D3", "F#4", "A4", "C5", "D4"]);
+        add_chord(&mut evs, 14, 2, &["G3", "B4", "D5", "G4"]);
+        // Section 3: A minor (beats 16..24)
+        add_chord(&mut evs, 16, 2, &["A2", "C4", "E4", "A4"]);
+        add_chord(&mut evs, 18, 2, &["D3", "F4", "A4", "D4"]);
+        add_chord(&mut evs, 20, 2, &["E2", "G#3", "B3", "E4", "D4"]);
+        add_chord(&mut evs, 22, 2, &["A2", "C4", "E4", "A4"]);
+
+        let tl = Timeline::from_events(evs);
+        let regions = track_local_keys(&tl, Rational::from_int(4), KeyProfile::TemperleyKostkaPayne, 0.15);
+        let labels: Vec<String> = regions.iter().map(|r| r.key.to_string()).collect();
+        assert_eq!(labels, vec!["C major", "G major", "A minor"]);
+
+        // Bellman-Budge & Krumhansl-Kessler agree on C major tonic triad + dominant
+        let c_pitches: Vec<(Pitch, f64)> = ["C4", "E4", "G4", "F4", "B4", "D4", "C5"]
+            .iter()
+            .map(|s| (s.parse().unwrap(), 1.0))
+            .collect();
+        for profile in [
+            KeyProfile::KrumhanslKessler,
+            KeyProfile::TemperleyKostkaPayne,
+            KeyProfile::BellmanBudge,
+        ] {
+            let est = find_key_with_profile(&c_pitches, profile);
+            assert_eq!(est[0].key, Key::major(SpelledPitchClass::C));
+        }
     }
 }

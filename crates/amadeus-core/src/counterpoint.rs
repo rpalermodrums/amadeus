@@ -377,6 +377,8 @@ pub enum SpeciesKind {
     First,
     /// 2:1 Two half-notes against each cantus firmus whole note (with stepwise passing tones!)
     Second,
+    /// 4th Species syncopated counterpoint with prepared suspensions (`7-6`, `4-3`, `9-8` above; `2-3` below)
+    Fourth,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -518,7 +520,7 @@ fn is_perfect_consonance(semi_abs: i16) -> bool {
     matches!(semi_abs % 12, 0 | 7)
 }
 
-/// Solve Fux 1st or 2nd Species Counterpoint above or below any cantus firmus using exact Viterbi DP.
+/// Solve Fux 1st, 2nd, or 4th Species Counterpoint above or below any cantus firmus using exact Viterbi DP.
 pub fn solve_species_counterpoint(
     cantus: &[Pitch],
     key: &Key,
@@ -529,6 +531,10 @@ pub fn solve_species_counterpoint(
         return Err(TheoryError::InvalidVoicing(
             "cantus firmus needs at least 3 notes".into(),
         ));
+    }
+
+    if species == SpeciesKind::Fourth {
+        return solve_fourth_species(cantus, key, position);
     }
 
     let cf_min = cantus.iter().map(|p| p.semitones()).min().unwrap();
@@ -822,6 +828,437 @@ pub fn solve_species_counterpoint(
     })
 }
 
+/// Fux 4th Species (Syncopation / Suspensions) exact Viterbi DP solver.
+///
+/// Ties weak-beat consonances across the barline into strong-beat consonances or legal suspensions
+/// (`7-6`, `4-3`, `9-8` above; `2-3` below) that resolve downward by diatonic step on the weak beat,
+/// falling back cleanly to a consonant break only when the cantus firmus forbids syncopation.
+fn solve_fourth_species(
+    cantus: &[Pitch],
+    key: &Key,
+    position: CounterpointPosition,
+) -> Result<CounterpointSolution, TheoryError> {
+    let cf_min = cantus.iter().map(|p| p.semitones()).min().unwrap();
+    let cf_max = cantus.iter().map(|p| p.semitones()).max().unwrap();
+    let (low_lim, high_lim) = match position {
+        CounterpointPosition::Above => (cf_min, cf_max + 19),
+        CounterpointPosition::Below => (cf_min - 19, cf_max),
+    };
+    let mut pool = diatonic_pool_for_key(key, low_lim, high_lim);
+    let leading_spc = key.tonic.transpose(-Interval::MINOR_2);
+    for oct in 2..=6_i16 {
+        let lp = leading_spc.in_octave(oct);
+        if lp.semitones() >= low_lim
+            && lp.semitones() <= high_lim
+            && !pool.iter().any(|x| x.semitones() == lp.semitones())
+        {
+            pool.push(lp);
+        }
+    }
+    pool.sort();
+
+    let scale_pcs = key.scale().pitch_classes();
+    let is_diatonic = |p: Pitch| scale_pcs.iter().any(|s| s.chroma() == p.chroma());
+
+    let signed_diff = |cp: Pitch, cf: Pitch| -> i16 {
+        match position {
+            CounterpointPosition::Above => cp.semitones() - cf.semitones(),
+            CounterpointPosition::Below => cf.semitones() - cp.semitones(),
+        }
+    };
+
+    // Classify legal Fux 4th-species suspension pair (downbeat -> weak_beat resolution over cf)
+    let suspension_label = |d: Pitch, w: Pitch, cf: Pitch| -> Option<&'static str> {
+        let step_down = d.semitones() - w.semitones();
+        // Suspensions must resolve downward by a diatonic step (1 or 2 semitones)
+        if !matches!(step_down, 1 | 2) {
+            return None;
+        }
+        let hd = signed_diff(d, cf);
+        let hw = signed_diff(w, cf);
+        if hd <= 0 || hw <= 0 || !is_consonant_semi(hw) {
+            return None;
+        }
+        match position {
+            CounterpointPosition::Above => {
+                let md = hd % 12;
+                let mw = hw % 12;
+                if matches!(md, 10 | 11) && matches!(mw, 8 | 9) {
+                    Some("Suspension 7-6")
+                } else if md == 5 && matches!(mw, 3 | 4) {
+                    Some("Suspension 4-3")
+                } else if hd >= 13 && matches!(md, 1 | 2) && mw == 0 {
+                    Some("Suspension 9-8")
+                } else {
+                    None
+                }
+            }
+            CounterpointPosition::Below => {
+                // Below cantus: 2-3 (9-10) suspension (bass steps DOWN, widening 2nd -> 3rd!)
+                let md = hd % 12;
+                let mw = hw % 12;
+                if matches!(md, 1 | 2) && matches!(mw, 3 | 4) {
+                    Some("Suspension 2-3")
+                } else {
+                    None
+                }
+            }
+        }
+    };
+
+    #[derive(Clone, Copy)]
+    struct BarState {
+        down: Pitch,
+        weak: Pitch,
+        is_suspension: bool,
+        role: &'static str,
+        unary: f64,
+    }
+
+    let n = cantus.len();
+    let mut per_bar: Vec<Vec<BarState>> = Vec::with_capacity(n);
+
+    for (i, &cf) in cantus.iter().enumerate() {
+        let is_first = i == 0;
+        let is_last = i + 1 == n;
+        let is_penult = i + 2 == n;
+        let mut states = Vec::new();
+
+        if is_first {
+            for &p in &pool {
+                if !is_diatonic(p) {
+                    continue;
+                }
+                let diff = signed_diff(p, cf);
+                let ok = match position {
+                    CounterpointPosition::Above => matches!(diff, 0 | 7 | 12),
+                    CounterpointPosition::Below => matches!(diff, 0 | 12),
+                };
+                if ok {
+                    let u = if diff == 12 { 0.0 } else if diff == 7 { 0.6 } else { 1.2 };
+                    states.push(BarState {
+                        down: p,
+                        weak: p,
+                        is_suspension: false,
+                        role: "Syncopation Prep",
+                        unary: u,
+                    });
+                }
+            }
+        } else if is_last {
+            for &p in &pool {
+                if !is_diatonic(p) {
+                    continue;
+                }
+                let diff = signed_diff(p, cf);
+                if matches!(diff, 0 | 12) {
+                    states.push(BarState {
+                        down: p,
+                        weak: p,
+                        is_suspension: false,
+                        role: "Final",
+                        unary: if diff == 12 { 0.0 } else { 0.8 },
+                    });
+                }
+            }
+        } else {
+            // Interior bar: collect valid (downbeat, weak_beat) pairs
+            for &d in &pool {
+                if !is_diatonic(d) {
+                    continue;
+                }
+                let hd = signed_diff(d, cf);
+                if hd <= 0 || hd > 19 {
+                    continue;
+                }
+                let d_cons = is_consonant_semi(hd);
+
+                for &w in &pool {
+                    if !is_diatonic(w) && !is_penult {
+                        continue;
+                    }
+                    let hw = signed_diff(w, cf);
+                    if hw <= 0 || hw > 19 || !is_consonant_semi(hw) {
+                        continue;
+                    }
+                    if is_penult {
+                        let cadence_ok = match position {
+                            CounterpointPosition::Above => matches!(hw, 8 | 9 | 3 | 4),
+                            CounterpointPosition::Below => matches!(hw, 3 | 4 | 8 | 9),
+                        };
+                        if !cadence_ok {
+                            continue;
+                        }
+                    }
+
+                    if let Some(lbl) = suspension_label(d, w, cf) {
+                        let mut u = -12.0; // Strongly reward true Fux suspensions!
+                        if lbl == "Suspension 7-6" || lbl == "Suspension 2-3" {
+                            u -= 2.5;
+                        }
+                        if is_penult && w.chroma() == leading_spc.chroma() {
+                            u -= 4.0;
+                        }
+                        states.push(BarState {
+                            down: d,
+                            weak: w,
+                            is_suspension: true,
+                            role: lbl,
+                            unary: u,
+                        });
+                    } else if d_cons {
+                        let leap = (w.semitones() - d.semitones()).abs();
+                        if leap == 0 || matches!(leap, 6 | 10 | 11) || leap > 8 {
+                            continue;
+                        }
+                        let mut u = if is_perfect_consonance(hw) { 2.0 } else { 0.0 };
+                        u += (leap as f64) * 0.4;
+                        if is_penult && w.chroma() == leading_spc.chroma() {
+                            u -= 3.0;
+                        }
+                        states.push(BarState {
+                            down: d,
+                            weak: w,
+                            is_suspension: false,
+                            role: "Consonant Syncopation",
+                            unary: u,
+                        });
+                    }
+                }
+            }
+        }
+
+        if states.is_empty() {
+            // Guaranteed consonant fallback
+            for &p in &pool {
+                let diff = signed_diff(p, cf);
+                if diff >= 0 && is_consonant_semi(diff) {
+                    states.push(BarState {
+                        down: p,
+                        weak: p,
+                        is_suspension: false,
+                        role: "Consonant Break",
+                        unary: 10.0,
+                    });
+                }
+            }
+        }
+        per_bar.push(states);
+    }
+
+    let mut dp: Vec<Vec<f64>> = Vec::with_capacity(n);
+    let mut back: Vec<Vec<usize>> = Vec::with_capacity(n);
+    dp.push(per_bar[0].iter().map(|s| s.unary).collect());
+    back.push(vec![0; per_bar[0].len()]);
+
+    for i in 1..n {
+        let cf_prev = cantus[i - 1].semitones();
+        let cf_cur = cantus[i].semitones();
+        let d_cf = cf_cur - cf_prev;
+        let is_last = i + 1 == n;
+
+        let mut costs = vec![f64::INFINITY; per_bar[i].len()];
+        let mut prevs = vec![0usize; per_bar[i].len()];
+
+        for (ci, &cur) in per_bar[i].iter().enumerate() {
+            let harm_w_cur = (cur.weak.semitones() - cf_cur).abs();
+            let harm_d_cur = (cur.down.semitones() - cf_cur).abs();
+
+            for (pi, &prev) in per_bar[i - 1].iter().enumerate() {
+                let pcost = dp[i - 1][pi];
+                if !pcost.is_finite() {
+                    continue;
+                }
+
+                let mut edge = cur.unary;
+
+                if is_last {
+                    // Final bar: resolve from penultimate weak beat by step!
+                    let d_final = cur.down.semitones() - prev.weak.semitones();
+                    let mel_abs = d_final.abs();
+                    if mel_abs > 2 {
+                        edge += 30.0 + (mel_abs as f64) * 4.0;
+                    } else if mel_abs == 0 {
+                        edge += 25.0;
+                    }
+                    let harm_w_prev = (prev.weak.semitones() - cf_prev).abs();
+                    let same_dir = d_cf != 0 && d_final != 0 && d_cf.signum() == d_final.signum();
+                    if same_dir
+                        && is_perfect_consonance(harm_w_prev)
+                        && is_perfect_consonance(harm_d_cur)
+                        && (harm_w_prev % 12 == harm_d_cur % 12)
+                    {
+                        edge += 300.0;
+                    }
+                    if d_cf != 0 && d_final != 0 && d_cf.signum() != d_final.signum() {
+                        edge -= 3.5;
+                    }
+                } else {
+                    let is_tied = cur.down.semitones() == prev.weak.semitones();
+                    if cur.is_suspension {
+                        // A true suspension MUST be prepared (tied from previous weak beat!)
+                        if !is_tied {
+                            continue;
+                        }
+                    } else if !is_tied {
+                        // Ligature break: allowed only as fallback with strong penalty
+                        let leap = (cur.down.semitones() - prev.weak.semitones()).abs();
+                        if matches!(leap, 6 | 10 | 11) || leap > 12 {
+                            continue;
+                        }
+                        edge += 14.0 + (leap as f64) * 1.2;
+                    }
+
+                    // Ban parallel 5ths/8ves across weak beats (w_{i-1} -> w_i) — classic Fux rule!
+                    let harm_w_prev = (prev.weak.semitones() - cf_prev).abs();
+                    let d_w = cur.weak.semitones() - prev.weak.semitones();
+                    let same_dir_w = d_cf != 0 && d_w != 0 && d_cf.signum() == d_w.signum();
+                    if same_dir_w
+                        && is_perfect_consonance(harm_w_prev)
+                        && is_perfect_consonance(harm_w_cur)
+                        && (harm_w_prev % 12 == harm_w_cur % 12)
+                    {
+                        edge += 300.0;
+                    }
+                    // Also ban parallel 5ths/8ves across consecutive downbeats when untied
+                    let harm_d_prev = (prev.down.semitones() - cf_prev).abs();
+                    let d_d = cur.down.semitones() - prev.down.semitones();
+                    let same_dir_d = d_cf != 0 && d_d != 0 && d_cf.signum() == d_d.signum();
+                    if same_dir_d
+                        && is_perfect_consonance(harm_d_prev)
+                        && is_perfect_consonance(harm_d_cur)
+                        && (harm_d_prev % 12 == harm_d_cur % 12)
+                    {
+                        edge += 300.0;
+                    }
+                    // Avoid repeating identical 9-8 suspension twice in a row (parallel octaves)
+                    if cur.role == "Suspension 9-8" && prev.role == "Suspension 9-8" {
+                        edge += 250.0;
+                    }
+                    // Reward contrary motion on weak-beat skeleton
+                    if d_cf != 0 && d_w != 0 && d_cf.signum() != d_w.signum() {
+                        edge -= 1.8;
+                    }
+                }
+
+                let total = pcost + edge;
+                if total < costs[ci] {
+                    costs[ci] = total;
+                    prevs[ci] = pi;
+                }
+            }
+        }
+        dp.push(costs);
+        back.push(prevs);
+    }
+
+    let mut chosen = vec![0usize; n];
+    let mut best_last = 0usize;
+    let mut best_val = f64::INFINITY;
+    for (idx, &v) in dp[n - 1].iter().enumerate() {
+        if v < best_val {
+            best_val = v;
+            best_last = idx;
+        }
+    }
+    chosen[n - 1] = best_last;
+    for i in (1..n).rev() {
+        chosen[i - 1] = back[i][chosen[i]];
+    }
+
+    let seq: Vec<BarState> = (0..n).map(|i| per_bar[i][chosen[i]]).collect();
+    let mut steps = Vec::with_capacity(n);
+    let mut contrary_count = 0usize;
+    let mut oblique_count = 0usize;
+    let mut similar_count = 0usize;
+    let mut parallel_5ths_8ves = 0usize;
+    let mut suspension_count = 0usize;
+
+    for i in 0..n {
+        let cf = cantus[i];
+        let st = seq[i];
+        let is_last = i + 1 == n;
+        let hd = (st.down.semitones() - cf.semitones()).abs();
+        let hw = (st.weak.semitones() - cf.semitones()).abs();
+
+        let motion = if i == 0 {
+            "Start".to_string()
+        } else {
+            let d_cf = cf.semitones() - cantus[i - 1].semitones();
+            let d_w = st.weak.semitones() - seq[i - 1].weak.semitones();
+            let hp = (seq[i - 1].weak.semitones() - cantus[i - 1].semitones()).abs();
+            if d_cf == 0 || d_w == 0 {
+                oblique_count += 1;
+                "Oblique".into()
+            } else if d_cf.signum() != d_w.signum() {
+                contrary_count += 1;
+                "Contrary".into()
+            } else {
+                similar_count += 1;
+                if is_perfect_consonance(hp) && is_perfect_consonance(hw) && (hp % 12 == hw % 12) {
+                    parallel_5ths_8ves += 1;
+                    "Parallel(!)".into()
+                } else {
+                    "Similar".into()
+                }
+            }
+        };
+
+        if st.is_suspension {
+            suspension_count += 1;
+        }
+
+        let (cp_notes, h_ivs, weak_role) = if is_last {
+            (
+                vec![st.down.to_string()],
+                vec![harmonic_interval_name(hd).to_string()],
+                None,
+            )
+        } else {
+            let is_tied = i > 0 && st.down.semitones() == seq[i - 1].weak.semitones();
+            let role = if i > 0 && !is_tied && !st.is_suspension {
+                "Consonant Break"
+            } else {
+                st.role
+            };
+            (
+                vec![st.down.to_string(), st.weak.to_string()],
+                vec![
+                    harmonic_interval_name(hd).to_string(),
+                    harmonic_interval_name(hw).to_string(),
+                ],
+                Some(role.to_string()),
+            )
+        };
+
+        steps.push(CounterpointStep {
+            bar_index: i,
+            cantus: cf.to_string(),
+            counterpoint: cp_notes,
+            harmonic_intervals: h_ivs,
+            motion_from_prev: motion,
+            weak_beat_role: weak_role,
+        });
+    }
+
+    let rule_summary = format!(
+        "Fourth Species ({:?}) in {} · {} suspensions · {} contrary, {} oblique, {} similar · {} parallel 5ths/8ves",
+        position, key, suspension_count, contrary_count, oblique_count, similar_count, parallel_5ths_8ves
+    );
+
+    Ok(CounterpointSolution {
+        key: key.to_string(),
+        species: SpeciesKind::Fourth,
+        position,
+        steps,
+        contrary_count,
+        oblique_count,
+        similar_count,
+        parallel_5ths_8ves,
+        rule_summary,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -865,5 +1302,26 @@ mod tests {
         let sol2 = solve_species_counterpoint(&cf, &key, SpeciesKind::Second, CounterpointPosition::Above).unwrap();
         assert_eq!(sol2.parallel_5ths_8ves, 0, "Fux 2nd species must have 0 parallel 5ths/8ves");
         assert_eq!(sol2.steps[0].counterpoint.len(), 2, "2nd species emits 2 half-notes per interior bar");
+
+        let sol4 = solve_species_counterpoint(&cf, &key, SpeciesKind::Fourth, CounterpointPosition::Above).unwrap();
+        assert_eq!(sol4.steps.len(), cf.len());
+        assert_eq!(sol4.parallel_5ths_8ves, 0, "Fux 4th species must have 0 parallel 5ths/8ves");
+        let susp_count = sol4
+            .steps
+            .iter()
+            .filter(|s| {
+                s.weak_beat_role
+                    .as_deref()
+                    .is_some_and(|r| r.starts_with("Suspension"))
+            })
+            .count();
+        assert!(
+            susp_count >= 2,
+            "expected >=2 true suspensions in Fux D Dorian 4th species, got {susp_count} ({})",
+            sol4.rule_summary
+        );
+
+        let sol4_below = solve_species_counterpoint(&cf, &key, SpeciesKind::Fourth, CounterpointPosition::Below).unwrap();
+        assert_eq!(sol4_below.parallel_5ths_8ves, 0);
     }
 }

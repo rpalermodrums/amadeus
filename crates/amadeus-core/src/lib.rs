@@ -8,6 +8,7 @@
 pub mod chords;
 pub mod counterpoint;
 pub mod error;
+pub mod figured_bass;
 pub mod harmony;
 pub mod instrument;
 pub mod keys;
@@ -16,6 +17,7 @@ pub mod pitch;
 pub mod rhythm;
 pub mod scales;
 pub mod score_analysis;
+pub mod spelling;
 pub mod tuning;
 pub mod voicing;
 
@@ -28,13 +30,20 @@ pub use counterpoint::{
     VoicedProgression, VoicingStyle,
 };
 pub use error::TheoryError;
+pub use figured_bass::{
+    parse_figured_bass_line, parse_figures_shorthand, realize_figured_bass, FiguredBassEvent,
+    FiguredBassRealization, FiguredBassStep, FigureSpec,
+};
 pub use harmony::{
-    analyze_chord_in_key, detect_cadence, CadenceKind, ChordAnalysis, HarmonicFunction,
-    RomanNumeral,
+    analyze_chord_in_key, detect_cadence, AugmentedSixthKind, CadenceKind, ChordAnalysis,
+    HarmonicFunction, RomanNumeral,
 };
 pub use instrument::{check_piano_ergonomics, Fretboard, FretboardVoicing, PianoErgonomics};
-pub use keys::{find_key, Key, KeyEstimate, KeyMode};
-pub use pcset::PCSet;
+pub use keys::{
+    find_key, find_key_with_profile, track_local_keys, Key, KeyEstimate, KeyMode, KeyProfile,
+    LocalKeyRegion,
+};
+pub use pcset::{CombinatorialityReport, PCSet, SetClassInfo, ToneRow};
 pub use pitch::{Interval, Pitch, SpelledPitchClass, SpellingPreference};
 pub use rhythm::{Meter, MetricPosition, Rational, TimedEvent, Timeline};
 pub use scales::{detect_scales, Scale, ScaleMatch, ScaleSpec};
@@ -44,9 +53,11 @@ pub use score_analysis::{
     tonnetz_histogram, tymoczko_voice_leading_distance, AmadeusParsimony, NctSummary,
     NeoRiemannianPath, NonChordToneKind, ScoreChordSpan, ScoreHarmonyReport, TriadNode,
 };
+pub use spelling::{spell_midi_notes, spell_timeline, Ps13Config};
 pub use tuning::{
-    compare_tunings, EqualTemperament, FiveLimitJI, Pythagorean, QuarterCommaMeantone, ScalaTuning,
-    SpelledEdo, TuningComparisonRow, TuningPitchMetric, TuningSystem,
+    compare_tunings, EqualTemperament, FiveLimitJI, Pythagorean, QuarterCommaMeantone, ScalaKeymap,
+    ScalaMappedTuning, ScalaTuning, SpelledEdo, TuningComparisonRow, TuningPitchMetric,
+    TuningSystem, WellTemperament, WellTemperamentKind,
 };
 pub use voicing::{
     analyze_voice_leading, apply_neo_riemannian, LowIntervalProfile, LowIntervalViolation,

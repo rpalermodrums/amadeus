@@ -6,9 +6,9 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-use crate::chords::{Alteration, Chord, ChordQuality, Extension};
+use crate::chords::{Alteration, Chord, ChordQuality, Extension, Omission};
 use crate::error::TheoryError;
-use crate::keys::Key;
+use crate::keys::{Key, KeyMode};
 use crate::pitch::{Interval, SpelledPitchClass};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -29,43 +29,116 @@ pub enum CadenceKind {
     Backdoor,
 }
 
-/// Parsed Roman numeral expression (supports diatonic, chromatic, and secondary dominants like `V7/ii`).
+/// Classical augmented-sixth chord varieties (`It+6`, `Fr+6`, `Ger+6`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AugmentedSixthKind {
+    Italian,
+    French,
+    German,
+}
+
+/// Parsed Roman numeral expression supporting diatonic, chromatic, secondary dominants (`V7/ii`),
+/// classical figured inversions (`6`, `64`, `65`, `43`, `42`), Neapolitan (`N6`), and
+/// Augmented 6ths (`It+6`, `Fr+6`, `Ger+6`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct RomanNumeral {
     pub degree: u8,
     pub accidental: i8,
     pub quality: ChordQuality,
     pub secondary_target: Option<(u8, i8)>,
+    pub inversion: Option<u8>,
+    pub augmented_sixth: Option<AugmentedSixthKind>,
     pub extensions: BTreeSet<Extension>,
     pub alterations: BTreeSet<Alteration>,
 }
 
 impl RomanNumeral {
+    /// Parse a classical / RomanText Roman numeral where bare `6` denotes 1st inversion
+    /// (e.g., `I6` = 1st-inversion tonic triad, `N6` = Neapolitan 6th, `Ger+6` = German aug 6th).
+    pub fn parse_classical(input: &str) -> Result<Self, TheoryError> {
+        parse_roman_impl(input, true)
+    }
+
+    /// Realize exact enharmonic spelled pitch classes for this Roman numeral in `key`.
+    /// Preserves true augmented-sixth spelling (`Ab-C-F#`, `Ab-C-D-F#`, `Ab-C-Eb-F#` in C!).
+    pub fn realize_pitch_classes(&self, key: &Key) -> Result<Vec<SpelledPitchClass>, TheoryError> {
+        let target_key = self.effective_target_key(key)?;
+        if let Some(aug6) = self.augmented_sixth {
+            let b6 = target_key.tonic.transpose(Interval::MINOR_6);
+            let s1 = target_key.tonic;
+            let s4_sharp = target_key.tonic.transpose(Interval::AUG_4);
+            return Ok(match aug6 {
+                AugmentedSixthKind::Italian => vec![b6, s1, s4_sharp],
+                AugmentedSixthKind::French => {
+                    let s2 = target_key.tonic.transpose(Interval::MAJOR_2);
+                    vec![b6, s1, s2, s4_sharp]
+                }
+                AugmentedSixthKind::German => {
+                    let b3 = target_key.tonic.transpose(Interval::MINOR_3);
+                    vec![b6, s1, b3, s4_sharp]
+                }
+            });
+        }
+        Ok(self.realize(key)?.pitch_classes())
+    }
+
+    fn effective_target_key(&self, key: &Key) -> Result<Key, TheoryError> {
+        if let Some((tgt_deg, tgt_acc)) = self.secondary_target {
+            let base_tonic = degree_spc_in_key(key, tgt_deg, tgt_acc, false)?;
+            Ok(Key::major(base_tonic))
+        } else {
+            Ok(*key)
+        }
+    }
+
     /// Realize this Roman numeral into a concrete `Chord` in `key`.
     pub fn realize(&self, key: &Key) -> Result<Chord, TheoryError> {
-        let base_tonic = if let Some((tgt_deg, tgt_acc)) = self.secondary_target {
-            degree_spc_in_major_ref(key, tgt_deg, tgt_acc)?
-        } else {
-            key.tonic
-        };
-        let target_key = if self.secondary_target.is_some() {
-            Key::major(base_tonic)
-        } else {
-            *key
-        };
-        let root = degree_spc_in_major_ref(&target_key, self.degree, self.accidental)?;
+        let target_key = self.effective_target_key(key)?;
+
+        if let Some(aug6) = self.augmented_sixth {
+            let b6 = target_key.tonic.transpose(Interval::MINOR_6);
+            let mut chord = Chord::new(b6, ChordQuality::Dominant7);
+            match aug6 {
+                AugmentedSixthKind::Italian => {
+                    chord.omissions.insert(Omission::Fifth);
+                }
+                AugmentedSixthKind::French => {
+                    chord.alterations.insert(Alteration::Flat5);
+                }
+                AugmentedSixthKind::German => {}
+            }
+            return Ok(chord);
+        }
+
+        let is_dim_leading = matches!(
+            self.quality,
+            ChordQuality::Diminished | ChordQuality::Diminished7 | ChordQuality::HalfDiminished7
+        );
+        let root = degree_spc_in_key(&target_key, self.degree, self.accidental, is_dim_leading)?;
         let mut chord = Chord::new(root, self.quality);
         chord.extensions = self.extensions.clone();
         chord.alterations = self.alterations.clone();
+        if let Some(inv) = self.inversion {
+            if inv > 0 {
+                let pcs = chord.pitch_classes();
+                if let Some(&bass_spc) = pcs.get(inv as usize) {
+                    chord.bass = Some(bass_spc);
+                }
+            }
+        }
         Ok(chord)
     }
 }
 
-fn degree_spc_in_major_ref(key: &Key, degree: u8, accidental: i8) -> Result<SpelledPitchClass, TheoryError> {
+fn degree_spc_in_key(
+    key: &Key,
+    degree: u8,
+    accidental: i8,
+    is_dim_leading: bool,
+) -> Result<SpelledPitchClass, TheoryError> {
     if degree == 0 || degree > 7 {
         return Err(TheoryError::InvalidDegree(degree as i32));
     }
-    // Roman numerals reference major-scale degree intervals (so bIII is always m3, bVII is always m7)
     const MAJOR_IVS: [Interval; 7] = [
         Interval::P1,
         Interval::MAJOR_2,
@@ -75,7 +148,23 @@ fn degree_spc_in_major_ref(key: &Key, degree: u8, accidental: i8) -> Result<Spel
         Interval::MAJOR_6,
         Interval::MAJOR_7,
     ];
-    let mut spc = key.tonic.transpose(MAJOR_IVS[(degree - 1) as usize]);
+    let is_minor_key = matches!(
+        key.mode,
+        KeyMode::Minor | KeyMode::HarmonicMinor | KeyMode::MelodicMinor
+    );
+    // In minor keys with no explicit accidental, scale degrees 3/6/7 follow natural minor
+    // except diminished vii° / vii°7 which uses the raised leading tone (M7).
+    let base_iv = if is_minor_key && accidental == 0 {
+        match degree {
+            3 => Interval::MINOR_3,
+            6 => Interval::MINOR_6,
+            7 if !is_dim_leading => Interval::MINOR_7,
+            _ => MAJOR_IVS[(degree - 1) as usize],
+        }
+    } else {
+        MAJOR_IVS[(degree - 1) as usize]
+    };
+    let mut spc = key.tonic.transpose(base_iv);
     if accidental > 0 {
         spc = spc.transpose(Interval::A1 * accidental as i16);
     } else if accidental < 0 {
@@ -88,156 +177,232 @@ impl FromStr for RomanNumeral {
     type Err = TheoryError;
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
-        let trimmed = input.trim();
-        if trimmed.is_empty() {
-            return Err(TheoryError::parse(input, 0, "empty Roman numeral"));
-        }
+        parse_roman_impl(input, false)
+    }
+}
 
-        let (main_part, secondary_target) = if let Some((lhs, rhs)) = trimmed.split_once('/') {
-            let (acc, deg, _, rem) = parse_roman_head(rhs)?;
-            if !rem.is_empty() {
-                return Err(TheoryError::parse(
-                    input,
-                    lhs.len() + 1,
-                    format!("unexpected trailing tokens in secondary target `{rhs}`"),
-                ));
-            }
-            (lhs, Some((deg, acc)))
-        } else {
-            (trimmed, None)
-        };
+fn parse_roman_impl(input: &str, classical_dialect: bool) -> Result<RomanNumeral, TheoryError> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err(TheoryError::parse(input, 0, "empty Roman numeral"));
+    }
 
-        let (accidental, degree, is_upper, mut rest) = parse_roman_head(main_part)?;
-        let mut extensions = BTreeSet::new();
-        let mut alterations = BTreeSet::new();
-
-        let is_half_dim = rest.starts_with('ø') || rest.starts_with("m7b5") || rest.starts_with("7b5");
-        let is_dim = !is_half_dim && (rest.starts_with('°') || rest.starts_with("dim") || rest.starts_with('o'));
-        let is_aug = rest.starts_with('+') || rest.starts_with("aug");
-        let is_maj7 = rest.starts_with("maj") || rest.starts_with('Δ');
-
-        if let Some(r) = rest.strip_prefix('ø') {
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix("dim") {
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix('°') {
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix('o') {
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix("aug") {
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix('+') {
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix("maj") {
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix('Δ') {
-            rest = r;
-        }
-
-        let mut has_seventh = false;
-        let mut is_sixth = false;
-        if let Some(r) = rest.strip_prefix("13") {
-            has_seventh = true;
-            extensions.insert(Extension::Ninth);
-            extensions.insert(Extension::Thirteenth);
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix("11") {
-            has_seventh = true;
-            extensions.insert(Extension::Ninth);
-            extensions.insert(Extension::Eleventh);
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix('9') {
-            has_seventh = true;
-            extensions.insert(Extension::Ninth);
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix('7') {
-            has_seventh = true;
-            rest = r;
-        } else if let Some(r) = rest.strip_prefix('6') {
-            is_sixth = true;
-            rest = r;
-        }
-
-        if let Some(r) = rest.strip_prefix("b5") {
-            if !is_half_dim {
-                alterations.insert(Alteration::Flat5);
-            }
-            rest = r;
-        }
-        if let Some(r) = rest.strip_prefix("b9") {
-            alterations.insert(Alteration::Flat9);
-            rest = r;
-        }
-        if let Some(r) = rest.strip_prefix("#9") {
-            alterations.insert(Alteration::Sharp9);
-            rest = r;
-        }
-        if let Some(r) = rest.strip_prefix("#11") {
-            alterations.insert(Alteration::Sharp11);
-            rest = r;
-        }
-        if let Some(r) = rest.strip_prefix("b13") {
-            alterations.insert(Alteration::Flat13);
-            rest = r;
-        }
-        if !rest.is_empty() {
+    let (main_part, secondary_target) = if let Some((lhs, rhs)) = trimmed.split_once('/') {
+        let (acc, deg, _, rem) = parse_roman_head(rhs)?;
+        if !rem.is_empty() {
             return Err(TheoryError::parse(
                 input,
-                input.len().saturating_sub(rest.len()),
-                format!("unrecognized Roman numeral suffix `{rest}`"),
+                lhs.len() + 1,
+                format!("unexpected trailing tokens in secondary target `{rhs}`"),
             ));
         }
+        (lhs, Some((deg, acc)))
+    } else {
+        (trimmed, None)
+    };
 
-        let quality = if is_half_dim || (!is_upper && has_seventh && alterations.contains(&Alteration::Flat5)) {
-            alterations.remove(&Alteration::Flat5);
-            ChordQuality::HalfDiminished7
-        } else if is_dim {
-            if has_seventh {
-                ChordQuality::Diminished7
-            } else {
-                ChordQuality::Diminished
-            }
-        } else if is_aug {
-            if is_maj7 {
-                ChordQuality::AugmentedMajor7
-            } else if has_seventh {
-                ChordQuality::Augmented7
-            } else {
-                ChordQuality::Augmented
-            }
-        } else if is_sixth {
-            if is_upper {
-                ChordQuality::Major6
-            } else {
-                ChordQuality::Minor6
-            }
-        } else if is_maj7 {
-            if is_upper {
-                ChordQuality::Major7
-            } else {
-                ChordQuality::MinorMajor7
-            }
-        } else if has_seventh {
-            if is_upper {
-                ChordQuality::Dominant7
-            } else {
-                ChordQuality::Minor7
-            }
-        } else if is_upper {
-            ChordQuality::Major
-        } else {
-            ChordQuality::Minor
+    // Special classical tokens: Neapolitan (`N`, `N6`, `N64`) and Augmented 6ths (`It+6`, `Fr+6`, `Ger+6`)
+    if main_part == "N" || main_part == "N6" || main_part == "N64" {
+        let inv = match main_part {
+            "N6" => Some(1),
+            "N64" => Some(2),
+            _ => None,
         };
-
-        Ok(RomanNumeral {
-            degree,
-            accidental,
-            quality,
+        return Ok(RomanNumeral {
+            degree: 2,
+            accidental: -1,
+            quality: ChordQuality::Major,
             secondary_target,
-            extensions,
-            alterations,
-        })
+            inversion: inv,
+            augmented_sixth: None,
+            extensions: BTreeSet::new(),
+            alterations: BTreeSet::new(),
+        });
     }
+    let aug6_kind = match main_part {
+        "It+6" | "It6" | "It" => Some(AugmentedSixthKind::Italian),
+        "Fr+6" | "Fr6" | "Fr43" | "Fr" => Some(AugmentedSixthKind::French),
+        "Ger+6" | "Ger6" | "Ger65" | "Ger" => Some(AugmentedSixthKind::German),
+        _ => None,
+    };
+    if let Some(kind) = aug6_kind {
+        return Ok(RomanNumeral {
+            degree: 6,
+            accidental: -1,
+            quality: ChordQuality::Dominant7,
+            secondary_target,
+            inversion: None,
+            augmented_sixth: Some(kind),
+            extensions: BTreeSet::new(),
+            alterations: BTreeSet::new(),
+        });
+    }
+
+    let (accidental, degree, is_upper, mut rest) = parse_roman_head(main_part)?;
+    let mut extensions = BTreeSet::new();
+    let mut alterations = BTreeSet::new();
+    let mut inversion: Option<u8> = None;
+
+    let is_half_dim =
+        rest.starts_with('ø') || rest.starts_with("/o") || rest.starts_with("m7b5") || rest.starts_with("7b5");
+    let is_dim = !is_half_dim && (rest.starts_with('°') || rest.starts_with("dim") || rest.starts_with('o'));
+    let is_aug = rest.starts_with('+') || rest.starts_with("aug");
+    let is_maj7 = rest.starts_with("maj") || rest.starts_with('Δ') || rest.starts_with('M');
+
+    if let Some(r) = rest.strip_prefix('ø') {
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix("/o") {
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix("dim") {
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix('°') {
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix('o') {
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix("aug") {
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix('+') {
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix("maj") {
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix('Δ') {
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix('M') {
+        rest = r;
+    }
+
+    let mut has_seventh = false;
+    let mut is_sixth = false;
+
+    // Classical figured-bass inversion figures (unambiguous in both dialects)
+    if let Some(r) = rest.strip_prefix("65") {
+        has_seventh = true;
+        inversion = Some(1);
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix("43") {
+        has_seventh = true;
+        inversion = Some(2);
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix("42") {
+        has_seventh = true;
+        inversion = Some(3);
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix("64") {
+        inversion = Some(2);
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix("13") {
+        has_seventh = true;
+        extensions.insert(Extension::Ninth);
+        extensions.insert(Extension::Thirteenth);
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix("11") {
+        has_seventh = true;
+        extensions.insert(Extension::Ninth);
+        extensions.insert(Extension::Eleventh);
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix('9') {
+        has_seventh = true;
+        extensions.insert(Extension::Ninth);
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix('7') {
+        has_seventh = true;
+        rest = r;
+    } else if let Some(r) = rest.strip_prefix('6') {
+        if classical_dialect || is_dim {
+            inversion = Some(1);
+        } else {
+            is_sixth = true;
+        }
+        rest = r;
+    } else if classical_dialect {
+        if let Some(r) = rest.strip_prefix('2') {
+            has_seventh = true;
+            inversion = Some(3);
+            rest = r;
+        }
+    }
+
+    if let Some(r) = rest.strip_prefix("b5") {
+        if !is_half_dim {
+            alterations.insert(Alteration::Flat5);
+        }
+        rest = r;
+    }
+    if let Some(r) = rest.strip_prefix("b9") {
+        alterations.insert(Alteration::Flat9);
+        rest = r;
+    }
+    if let Some(r) = rest.strip_prefix("#9") {
+        alterations.insert(Alteration::Sharp9);
+        rest = r;
+    }
+    if let Some(r) = rest.strip_prefix("#11") {
+        alterations.insert(Alteration::Sharp11);
+        rest = r;
+    }
+    if let Some(r) = rest.strip_prefix("b13") {
+        alterations.insert(Alteration::Flat13);
+        rest = r;
+    }
+    if !rest.is_empty() {
+        return Err(TheoryError::parse(
+            input,
+            input.len().saturating_sub(rest.len()),
+            format!("unrecognized Roman numeral suffix `{rest}`"),
+        ));
+    }
+
+    let quality = if is_half_dim || (!is_upper && has_seventh && alterations.contains(&Alteration::Flat5)) {
+        alterations.remove(&Alteration::Flat5);
+        ChordQuality::HalfDiminished7
+    } else if is_dim {
+        if has_seventh {
+            ChordQuality::Diminished7
+        } else {
+            ChordQuality::Diminished
+        }
+    } else if is_aug {
+        if is_maj7 {
+            ChordQuality::AugmentedMajor7
+        } else if has_seventh {
+            ChordQuality::Augmented7
+        } else {
+            ChordQuality::Augmented
+        }
+    } else if is_sixth {
+        if is_upper {
+            ChordQuality::Major6
+        } else {
+            ChordQuality::Minor6
+        }
+    } else if is_maj7 {
+        if is_upper {
+            ChordQuality::Major7
+        } else {
+            ChordQuality::MinorMajor7
+        }
+    } else if has_seventh {
+        if is_upper {
+            ChordQuality::Dominant7
+        } else {
+            ChordQuality::Minor7
+        }
+    } else if is_upper {
+        ChordQuality::Major
+    } else {
+        ChordQuality::Minor
+    };
+
+    Ok(RomanNumeral {
+        degree,
+        accidental,
+        quality,
+        secondary_target,
+        inversion,
+        augmented_sixth: None,
+        extensions,
+        alterations,
+    })
 }
 
 fn parse_roman_head(s: &str) -> Result<(i8, u8, bool, &str), TheoryError> {
@@ -280,38 +445,70 @@ fn parse_roman_head(s: &str) -> Result<(i8, u8, bool, &str), TheoryError> {
 
 impl fmt::Display for RomanNumeral {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.accidental < 0 {
-            write!(f, "{}", "b".repeat((-self.accidental) as usize))?;
-        } else if self.accidental > 0 {
-            write!(f, "{}", "#".repeat(self.accidental as usize))?;
-        }
-        let is_minor = matches!(
-            self.quality,
-            ChordQuality::Minor
-                | ChordQuality::Minor6
-                | ChordQuality::Minor7
-                | ChordQuality::MinorMajor7
-                | ChordQuality::Diminished
-                | ChordQuality::Diminished7
-                | ChordQuality::HalfDiminished7
-        );
-        let nums_u = ["I", "II", "III", "IV", "V", "VI", "VII"];
-        let nums_l = ["i", "ii", "iii", "iv", "v", "vi", "vii"];
-        let idx = (self.degree.saturating_sub(1) as usize).min(6);
-        write!(f, "{}", if is_minor { nums_l[idx] } else { nums_u[idx] })?;
-        match self.quality {
-            ChordQuality::Major7 => write!(f, "maj7")?,
-            ChordQuality::Minor7 | ChordQuality::Dominant7 | ChordQuality::Dominant7Alt => {
-                write!(f, "7")?
+        if let Some(aug6) = self.augmented_sixth {
+            let lbl = match aug6 {
+                AugmentedSixthKind::Italian => "It+6",
+                AugmentedSixthKind::French => "Fr+6",
+                AugmentedSixthKind::German => "Ger+6",
+            };
+            write!(f, "{lbl}")?;
+        } else {
+            if self.accidental < 0 {
+                write!(f, "{}", "b".repeat((-self.accidental) as usize))?;
+            } else if self.accidental > 0 {
+                write!(f, "{}", "#".repeat(self.accidental as usize))?;
             }
-            ChordQuality::HalfDiminished7 => write!(f, "ø7")?,
-            ChordQuality::Diminished7 => write!(f, "°7")?,
-            ChordQuality::Diminished => write!(f, "°")?,
-            ChordQuality::Augmented => write!(f, "+")?,
-            ChordQuality::Major6 | ChordQuality::Minor6 => write!(f, "6")?,
-            _ => {}
+            let is_minor = matches!(
+                self.quality,
+                ChordQuality::Minor
+                    | ChordQuality::Minor6
+                    | ChordQuality::Minor7
+                    | ChordQuality::MinorMajor7
+                    | ChordQuality::Diminished
+                    | ChordQuality::Diminished7
+                    | ChordQuality::HalfDiminished7
+            );
+            let nums_u = ["I", "II", "III", "IV", "V", "VI", "VII"];
+            let nums_l = ["i", "ii", "iii", "iv", "v", "vi", "vii"];
+            let idx = (self.degree.saturating_sub(1) as usize).min(6);
+            write!(f, "{}", if is_minor { nums_l[idx] } else { nums_u[idx] })?;
+            let is_seventh = matches!(
+                self.quality,
+                ChordQuality::Major7
+                    | ChordQuality::Minor7
+                    | ChordQuality::Dominant7
+                    | ChordQuality::Dominant7Alt
+                    | ChordQuality::HalfDiminished7
+                    | ChordQuality::Diminished7
+                    | ChordQuality::MinorMajor7
+                    | ChordQuality::Augmented7
+                    | ChordQuality::AugmentedMajor7
+            );
+            match self.quality {
+                ChordQuality::HalfDiminished7 => write!(f, "ø")?,
+                ChordQuality::Diminished7 | ChordQuality::Diminished => write!(f, "°")?,
+                ChordQuality::Augmented | ChordQuality::Augmented7 | ChordQuality::AugmentedMajor7 => {
+                    write!(f, "+")?
+                }
+                ChordQuality::Major7 => write!(f, "maj")?,
+                _ => {}
+            }
+            match (is_seventh, self.inversion) {
+                (true, Some(1)) => write!(f, "65")?,
+                (true, Some(2)) => write!(f, "43")?,
+                (true, Some(3)) => write!(f, "42")?,
+                (true, _) => write!(f, "7")?,
+                (false, Some(1)) => write!(f, "6")?,
+                (false, Some(2)) => write!(f, "64")?,
+                (false, _) => {
+                    if matches!(self.quality, ChordQuality::Major6 | ChordQuality::Minor6) {
+                        write!(f, "6")?;
+                    }
+                }
+            }
         }
         if let Some((td, ta)) = self.secondary_target {
+            let nums_l = ["i", "ii", "iii", "iv", "v", "vi", "vii"];
             write!(f, "/")?;
             if ta < 0 {
                 write!(f, "{}", "b".repeat((-ta) as usize))?;
@@ -375,6 +572,8 @@ pub fn analyze_chord_in_key(chord: &Chord, key: &Key) -> ChordAnalysis {
                         accidental: 0,
                         quality: chord.quality,
                         secondary_target: None,
+                        inversion: None,
+                        augmented_sixth: None,
                         extensions: BTreeSet::new(),
                         alterations: BTreeSet::new(),
                     };
@@ -475,6 +674,8 @@ pub fn analyze_chord_in_key(chord: &Chord, key: &Key) -> ChordAnalysis {
         accidental: acc,
         quality: chord.quality,
         secondary_target: None,
+        inversion: None,
+        augmented_sixth: None,
         extensions: BTreeSet::new(),
         alterations: BTreeSet::new(),
     };
@@ -537,5 +738,50 @@ mod tests {
         assert_eq!(detect_cadence(&g7, &cmaj7, &c_maj), Some(CadenceKind::Authentic));
         assert_eq!(detect_cadence(&db7, &cmaj7, &c_maj), Some(CadenceKind::TritoneSubAuthentic));
         assert_eq!(detect_cadence(&bb7, &cmaj7, &c_maj), Some(CadenceKind::Backdoor));
+    }
+
+    #[test]
+    fn classical_inversions_neapolitan_and_augmented_sixths() {
+        let c_maj: Key = "C major".parse().unwrap();
+        let a_min: Key = "A minor".parse().unwrap();
+
+        let i6 = RomanNumeral::parse_classical("I6").unwrap();
+        assert_eq!(i6.inversion, Some(1));
+        assert_eq!(i6.realize(&c_maj).unwrap().to_string(), "C/E");
+
+        let i64: RomanNumeral = "I64".parse().unwrap();
+        assert_eq!(i64.inversion, Some(2));
+        assert_eq!(i64.realize(&c_maj).unwrap().to_string(), "C/G");
+
+        let v65: RomanNumeral = "V65".parse().unwrap();
+        assert_eq!(v65.realize(&c_maj).unwrap().to_string(), "G7/B");
+
+        let v43: RomanNumeral = "V43".parse().unwrap();
+        assert_eq!(v43.realize(&c_maj).unwrap().to_string(), "G7/D");
+
+        let v42: RomanNumeral = "V42".parse().unwrap();
+        assert_eq!(v42.realize(&c_maj).unwrap().to_string(), "G7/F");
+
+        let n6: RomanNumeral = "N6".parse().unwrap();
+        assert_eq!(n6.realize(&c_maj).unwrap().to_string(), "Db/F");
+
+        // Exact enharmonic spelling for It+6, Fr+6, Ger+6 in C major!
+        let it6: RomanNumeral = "It+6".parse().unwrap();
+        let it_pcs: Vec<String> = it6.realize_pitch_classes(&c_maj).unwrap().iter().map(|p| p.to_string()).collect();
+        assert_eq!(it_pcs, vec!["Ab", "C", "F#"]);
+
+        let fr6: RomanNumeral = "Fr+6".parse().unwrap();
+        let fr_pcs: Vec<String> = fr6.realize_pitch_classes(&c_maj).unwrap().iter().map(|p| p.to_string()).collect();
+        assert_eq!(fr_pcs, vec!["Ab", "C", "D", "F#"]);
+
+        let ger6: RomanNumeral = "Ger+6".parse().unwrap();
+        let ger_pcs: Vec<String> = ger6.realize_pitch_classes(&c_maj).unwrap().iter().map(|p| p.to_string()).collect();
+        assert_eq!(ger_pcs, vec!["Ab", "C", "Eb", "F#"]);
+
+        // Minor key natural degrees & raised vii°7
+        let vi_min = RomanNumeral::parse_classical("VI").unwrap();
+        assert_eq!(vi_min.realize(&a_min).unwrap().to_string(), "F");
+        let vii_dim = RomanNumeral::parse_classical("vii°7").unwrap();
+        assert_eq!(vii_dim.realize(&a_min).unwrap().to_string(), "G#dim7");
     }
 }

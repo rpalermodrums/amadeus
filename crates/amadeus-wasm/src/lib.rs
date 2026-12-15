@@ -5,16 +5,19 @@ use amadeus_audio::{
     render_timeline, render_timeline_sf2, scale_to_timeline, AuditionConfig, SynthPatch,
 };
 use amadeus_core::{
-    analyze_chord_in_key, analyze_notes_full, analyze_voice_leading, apply_neo_riemannian,
-    builtin_cantus_firmi, compare_tunings, detect_cadence, detect_chords, find_key,
-    neo_riemannian_shortest_path, solve_species_counterpoint, voice_lead_progression, Chord,
-    CounterpointPosition, EqualTemperament, FiveLimitJI, Fretboard, Key, Meter, NeoRiemannianOp,
-    Pitch, Pythagorean, QuarterCommaMeantone, Rational, Scale, SpeciesKind, SpelledEdo,
-    SymbolStyle, TimedEvent, Timeline, TuningSystem, VoiceLeadConfig, Voicing, VoicingStyle,
+    analyze_chord_in_key, analyze_notes_full, analyze_progression_full, analyze_voice_leading,
+    apply_neo_riemannian, builtin_cantus_firmi, compare_tunings, detect_cadence, detect_chords,
+    find_key, find_key_with_profile, neo_riemannian_shortest_path, parse_figured_bass_line,
+    realize_figured_bass, solve_species_counterpoint, spell_midi_notes, track_local_keys,
+    voice_lead_progression, Chord, CounterpointPosition, EqualTemperament, FiveLimitJI, Fretboard,
+    Key, KeyProfile, Meter, NeoRiemannianOp, PCSet, Pitch, Ps13Config, Pythagorean,
+    QuarterCommaMeantone, Rational, Scale, SpeciesKind, SpelledEdo, SymbolStyle, TimedEvent,
+    Timeline, ToneRow, TuningSystem, VoiceLeadConfig, Voicing, VoicingStyle, WellTemperament,
 };
 use amadeus_io::{
-    decode_midi_pitched, decode_musicxml, encode_lilypond, encode_midi_bytes, encode_musicxml,
-    encode_wav_bytes, MidiOptions, NoteEvent,
+    decode_kern, decode_midi_spelled, decode_musicxml, decode_romantext, encode_lilypond,
+    encode_midi_bytes, encode_mpe_midi_bytes, encode_musicxml, encode_romantext, encode_wav_bytes,
+    MidiOptions, MpeOptions, NoteEvent,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -407,7 +410,7 @@ pub fn neo_riemannian_path_js(from_chord: &str, to_chord: &str) -> Result<JsValu
 
 #[wasm_bindgen(js_name = "analyzeScoreMidi")]
 pub fn analyze_score_midi_js(bytes: &[u8], window_beats: Option<u32>) -> Result<JsValue, JsValue> {
-    let (_, tl) = decode_midi_pitched(bytes).map_err(to_js_err)?;
+    let (_, tl) = decode_midi_spelled(bytes).map_err(to_js_err)?;
     let pitch_tl = tl.map_values(|n| n.pitch);
     let win = Rational::from_int(window_beats.unwrap_or(2).clamp(1, 8) as i64);
     let (_, report) = analyze_notes_full(&pitch_tl, win, None);
@@ -459,7 +462,9 @@ pub fn solve_counterpoint_js(
         .collect::<Result<_, _>>()
         .map_err(to_js_err)?;
     let key: Key = key_str.parse().map_err(to_js_err)?;
-    let sp = if species.eq_ignore_ascii_case("second") || species == "2" {
+    let sp = if species.eq_ignore_ascii_case("fourth") || species == "4" {
+        SpeciesKind::Fourth
+    } else if species.eq_ignore_ascii_case("second") || species == "2" {
         SpeciesKind::Second
     } else {
         SpeciesKind::First
@@ -570,16 +575,31 @@ pub fn render_tuned_pitches_pcm_js(
         ..Default::default()
     };
 
-    let tuning_box: Box<dyn TuningSystem> = match tuning_id.to_ascii_lowercase().as_str() {
+    let tuning_box: Box<dyn TuningSystem> = build_tuning_box(tuning_id, tonic);
+    let buf = render_timeline(&tl, &cfg, tuning_box.as_ref());
+    Ok(js_sys::Float32Array::from(buf.samples.as_slice()))
+}
+
+fn build_tuning_box(tuning_id: &str, tonic: Pitch) -> Box<dyn TuningSystem> {
+    match tuning_id.to_ascii_lowercase().as_str() {
         "ji5" | "ji" | "just" => Box::new(FiveLimitJI::from_tonic(tonic, 440.0)),
         "pyth" | "pythagorean" => Box::new(Pythagorean::default()),
         "meantone" => Box::new(QuarterCommaMeantone::default()),
+        "werckmeister3" | "werckmeister" => Box::new(WellTemperament::werckmeister_iii(440.0)),
+        "vallotti" => Box::new(WellTemperament::vallotti(440.0)),
+        "kirnberger3" | "kirnberger" => Box::new(WellTemperament::kirnberger_iii(440.0)),
         "19edo" => Box::new(SpelledEdo::edo19(440.0)),
         "31edo" => Box::new(SpelledEdo::edo31(440.0)),
         _ => Box::new(EqualTemperament::default()),
-    };
-    let buf = render_timeline(&tl, &cfg, tuning_box.as_ref());
-    Ok(js_sys::Float32Array::from(buf.samples.as_slice()))
+    }
+}
+
+fn parse_key_profile(name: &str) -> KeyProfile {
+    match name.to_ascii_lowercase().as_str() {
+        "temperley" | "tkp" | "temperley_kostka_payne" => KeyProfile::TemperleyKostkaPayne,
+        "bellman" | "bb" | "bellman_budge" => KeyProfile::BellmanBudge,
+        _ => KeyProfile::KrumhanslKessler,
+    }
 }
 
 #[wasm_bindgen(js_name = "renderProgressionSf2Pcm")]
@@ -604,4 +624,235 @@ pub fn render_progression_sf2_pcm_js(
     };
     let buf = render_timeline_sf2(&tl, sf2_bytes, &cfg, program).map_err(to_js_err)?;
     Ok(js_sys::Float32Array::from(buf.samples.as_slice()))
+}
+
+#[wasm_bindgen(js_name = "spellMidiNotes")]
+pub fn spell_midi_notes_js(midis: Vec<u8>, durations: Option<Vec<f64>>) -> Result<JsValue, JsValue> {
+    let notes: Vec<(u8, f64)> = midis
+        .into_iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let d = durations
+                .as_ref()
+                .and_then(|v| v.get(i).copied())
+                .unwrap_or(1.0);
+            (m, d)
+        })
+        .collect();
+    let spelled = spell_midi_notes(&notes, &Ps13Config::default()).map_err(to_js_err)?;
+    let names: Vec<String> = spelled.into_iter().map(|p| p.to_string()).collect();
+    serde_wasm_bindgen::to_value(&names).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "findKeyWithProfile")]
+pub fn find_key_with_profile_js(pitches: Vec<String>, profile: &str) -> Result<JsValue, JsValue> {
+    let weighted: Vec<(Pitch, f64)> = pitches
+        .iter()
+        .map(|s| s.parse::<Pitch>().map(|p| (p, 1.0)))
+        .collect::<Result<_, _>>()
+        .map_err(to_js_err)?;
+    let prof = parse_key_profile(profile);
+    #[derive(Serialize)]
+    struct KeyOut {
+        key: String,
+        correlation: f64,
+    }
+    let out: Vec<KeyOut> = find_key_with_profile(&weighted, prof)
+        .into_iter()
+        .take(6)
+        .map(|e| KeyOut {
+            key: e.key.to_string(),
+            correlation: e.correlation,
+        })
+        .collect();
+    serde_wasm_bindgen::to_value(&out).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "trackLocalKeys")]
+pub fn track_local_keys_js(
+    pitches: Vec<String>,
+    onsets: Vec<f64>,
+    durations: Vec<f64>,
+    window_beats: i32,
+    profile: &str,
+    switch_penalty: f64,
+) -> Result<JsValue, JsValue> {
+    let mut evs = Vec::with_capacity(pitches.len());
+    for (i, s) in pitches.iter().enumerate() {
+        let p: Pitch = s.parse().map_err(to_js_err)?;
+        let on_num = (onsets.get(i).copied().unwrap_or(i as f64) * 24.0).round() as i64;
+        let dur_num = (durations.get(i).copied().unwrap_or(1.0).max(0.05) * 24.0).round().max(1.0) as i64;
+        evs.push(TimedEvent::new(
+            Rational::new(on_num, 24).unwrap(),
+            Rational::new(dur_num, 24).unwrap(),
+            p,
+        ));
+    }
+    let tl = Timeline::from_events(evs);
+    let regions = track_local_keys(
+        &tl,
+        Rational::from_int(window_beats.clamp(1, 32) as i64),
+        parse_key_profile(profile),
+        switch_penalty.max(0.0),
+    );
+    #[derive(Serialize)]
+    struct RegionOut {
+        start_beat: f64,
+        end_beat: f64,
+        key: String,
+        correlation: f64,
+    }
+    let out: Vec<RegionOut> = regions
+        .into_iter()
+        .map(|r| RegionOut {
+            start_beat: r.start_beat,
+            end_beat: r.end_beat,
+            key: r.key.to_string(),
+            correlation: r.correlation,
+        })
+        .collect();
+    serde_wasm_bindgen::to_value(&out).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "analyzePcSet")]
+pub fn analyze_pcset_js(pcs: Vec<u8>) -> Result<JsValue, JsValue> {
+    let info = PCSet::from_pcs(pcs).describe();
+    serde_wasm_bindgen::to_value(&info).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "pcSetFromForte")]
+pub fn pcset_from_forte_js(name: &str) -> Result<JsValue, JsValue> {
+    let set = PCSet::from_forte(name).map_err(to_js_err)?;
+    serde_wasm_bindgen::to_value(&set.describe()).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "twelveToneMatrix")]
+pub fn twelve_tone_matrix_js(row: Vec<u8>) -> Result<JsValue, JsValue> {
+    if row.len() != 12 {
+        return Err(JsValue::from_str("twelve-tone row must have exactly 12 pitch classes"));
+    }
+    let mut arr = [0u8; 12];
+    arr.copy_from_slice(&row);
+    let tr = ToneRow::new(arr).map_err(to_js_err)?;
+    #[derive(Serialize)]
+    struct RowOut {
+        matrix: Vec<Vec<u8>>,
+        adjacent_intervals: Vec<u8>,
+        is_all_interval: bool,
+        combinatoriality: amadeus_core::CombinatorialityReport,
+    }
+    let out = RowOut {
+        matrix: tr.matrix().iter().map(|r| r.to_vec()).collect(),
+        adjacent_intervals: tr.adjacent_intervals().to_vec(),
+        is_all_interval: tr.is_all_interval(),
+        combinatoriality: tr.hexachordal_combinatoriality(),
+    };
+    serde_wasm_bindgen::to_value(&out).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "decodeRomanText")]
+pub fn decode_romantext_js(text: &str) -> Result<JsValue, JsValue> {
+    let score = decode_romantext(text).map_err(to_js_err)?;
+    serde_wasm_bindgen::to_value(&score).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "exportRomanText")]
+pub fn export_romantext_js(symbols: Vec<String>, title: &str, beats_per_chord: i32) -> Result<String, JsValue> {
+    let chords: Vec<Chord> = symbols
+        .iter()
+        .map(|s| s.parse())
+        .collect::<Result<_, _>>()
+        .map_err(to_js_err)?;
+    let dur = Rational::from_int(beats_per_chord.max(1) as i64);
+    let evs: Vec<TimedEvent<Chord>> = chords
+        .into_iter()
+        .enumerate()
+        .map(|(i, c)| TimedEvent::new(Rational::from_int(i as i64) * dur, dur, c))
+        .collect();
+    let report = analyze_progression_full(&Timeline::from_events(evs), None, None);
+    Ok(encode_romantext(&report, title, Meter::COMMON))
+}
+
+#[wasm_bindgen(js_name = "decodeKern")]
+pub fn decode_kern_js(text: &str) -> Result<JsValue, JsValue> {
+    let dec = decode_kern(text).map_err(to_js_err)?;
+    serde_wasm_bindgen::to_value(&dec).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "analyzeScoreKern")]
+pub fn analyze_score_kern_js(text: &str, window_beats: Option<u32>) -> Result<JsValue, JsValue> {
+    let dec = decode_kern(text).map_err(to_js_err)?;
+    let pitch_tl = dec.timeline.map_values(|n| n.pitch);
+    let win = Rational::from_int(window_beats.unwrap_or(2).clamp(1, 8) as i64);
+    let (_, report) = analyze_notes_full(&pitch_tl, win, None);
+    serde_wasm_bindgen::to_value(&report).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "realizeFiguredBass")]
+pub fn realize_figured_bass_js(spec: &str, key_str: &str) -> Result<JsValue, JsValue> {
+    let key: Key = key_str.parse().map_err(to_js_err)?;
+    let events = parse_figured_bass_line(spec).map_err(to_js_err)?;
+    let real = realize_figured_bass(&events, &key).map_err(to_js_err)?;
+    serde_wasm_bindgen::to_value(&real).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "renderFiguredBassPcm")]
+pub fn render_figured_bass_pcm_js(
+    spec: &str,
+    key_str: &str,
+    bpm: f64,
+    piano: bool,
+) -> Result<js_sys::Float32Array, JsValue> {
+    let key: Key = key_str.parse().map_err(to_js_err)?;
+    let events = parse_figured_bass_line(spec).map_err(to_js_err)?;
+    let real = realize_figured_bass(&events, &key).map_err(to_js_err)?;
+    let mut tl_evs = Vec::new();
+    let mut cursor = Rational::ZERO;
+    for (ev, voicing) in events.iter().zip(real.voicings.iter()) {
+        for (vi, &p) in voicing.pitches().iter().enumerate() {
+            tl_evs.push(TimedEvent::new(cursor, ev.duration, NoteEvent::new(p, 88).with_voice(vi)));
+        }
+        cursor = cursor + ev.duration;
+    }
+    let cfg = AuditionConfig {
+        bpm: bpm.clamp(45.0, 200.0),
+        swing_ratio: 0.50,
+        strum_ms: 8.0,
+        patch: if piano { SynthPatch::WarmPiano } else { SynthPatch::ElectricPiano },
+        ..Default::default()
+    };
+    let buf = render_timeline(&Timeline::from_events(tl_evs), &cfg, &EqualTemperament::default());
+    Ok(js_sys::Float32Array::from(buf.samples.as_slice()))
+}
+
+#[wasm_bindgen(js_name = "encodeMpeMidi")]
+pub fn encode_mpe_midi_js(
+    pitch_names: Vec<String>,
+    tuning_id: &str,
+    tonic_name: &str,
+    bpm: f64,
+) -> Result<js_sys::Uint8Array, JsValue> {
+    let pitches: Vec<Pitch> = pitch_names
+        .iter()
+        .map(|s| s.parse::<Pitch>())
+        .collect::<Result<_, _>>()
+        .map_err(to_js_err)?;
+    let tonic: Pitch = tonic_name.parse().map_err(to_js_err)?;
+    let evs: Vec<TimedEvent<NoteEvent>> = pitches
+        .into_iter()
+        .enumerate()
+        .map(|(i, p)| TimedEvent::new(Rational::ZERO, Rational::from_int(4), NoteEvent::new(p, 92).with_voice(i)))
+        .collect();
+    let tuning_box = build_tuning_box(tuning_id, tonic);
+    let opts = MpeOptions {
+        midi: MidiOptions {
+            bpm: bpm.clamp(30.0, 300.0),
+            track_name: format!("amadeus-mpe-{tuning_id}"),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let bytes = encode_mpe_midi_bytes(&Timeline::from_events(evs), tuning_box.as_ref(), &opts)
+        .map_err(to_js_err)?;
+    Ok(js_sys::Uint8Array::from(bytes.as_slice()))
 }

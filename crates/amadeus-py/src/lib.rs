@@ -6,14 +6,19 @@ use amadeus_audio::{
 };
 use amadeus_core::{
     analyze_chord_in_key as core_analyze_chord, analyze_voice_leading as core_analyze_vl,
-    detect_chords as core_detect_chords, find_key as core_find_key,
-    neo_riemannian_shortest_path as core_neo_riemannian_path,
-    voice_lead_progression as core_voice_lead, Chord as CoreChord, Fretboard,
-    Interval as CoreInterval, Key as CoreKey, Meter, Pitch as CorePitch, Rational,
-    Scale as CoreScale, SymbolStyle, VoiceLeadConfig, Voicing as CoreVoicing, VoicingStyle,
+    compare_tunings as core_compare_tunings, detect_chords as core_detect_chords,
+    find_key as core_find_key, find_key_with_profile as core_find_key_with_profile,
+    neo_riemannian_shortest_path as core_neo_riemannian_path, parse_figured_bass_line,
+    realize_figured_bass as core_realize_fb, solve_species_counterpoint as core_solve_cp,
+    spell_midi_notes as core_spell_midi, voice_lead_progression as core_voice_lead,
+    Chord as CoreChord, CounterpointPosition, Fretboard, Interval as CoreInterval, Key as CoreKey,
+    KeyProfile, Meter, PCSet, Pitch as CorePitch, Ps13Config, Rational, Scale as CoreScale,
+    SpeciesKind, SymbolStyle, ToneRow, VoiceLeadConfig, Voicing as CoreVoicing, VoicingStyle,
 };
 use amadeus_io::{
-    encode_lilypond, encode_midi_bytes, encode_musicxml, encode_wav_bytes, MidiOptions,
+    decode_kern as core_decode_kern, decode_midi_spelled as core_decode_midi_spelled,
+    decode_romantext as core_decode_romantext, encode_lilypond, encode_midi_bytes, encode_musicxml,
+    encode_wav_bytes, MidiOptions,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -561,6 +566,179 @@ pub fn neo_riemannian_path(
     }))
 }
 
+#[pyfunction]
+#[pyo3(signature = (midis, durations=None))]
+pub fn spell_midi_notes(midis: Vec<u8>, durations: Option<Vec<f64>>) -> PyResult<Vec<String>> {
+    let notes: Vec<(u8, f64)> = midis
+        .into_iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let d = durations
+                .as_ref()
+                .and_then(|v| v.get(i).copied())
+                .unwrap_or(1.0);
+            (m, d)
+        })
+        .collect();
+    let spelled = core_spell_midi(&notes, &Ps13Config::default()).map_err(to_py_err)?;
+    Ok(spelled.into_iter().map(|p| p.to_string()).collect())
+}
+
+#[pyfunction]
+#[pyo3(signature = (pitches, profile="temperley"))]
+pub fn find_key_with_profile(pitches: Vec<String>, profile: &str) -> PyResult<Vec<(String, f64)>> {
+    let weighted: Vec<(CorePitch, f64)> = pitches
+        .iter()
+        .map(|s| s.parse::<CorePitch>().map(|p| (p, 1.0)))
+        .collect::<Result<_, _>>()
+        .map_err(to_py_err)?;
+    let prof = match profile.to_ascii_lowercase().as_str() {
+        "temperley" | "tkp" | "temperley_kostka_payne" => KeyProfile::TemperleyKostkaPayne,
+        "bellman" | "bb" | "bellman_budge" => KeyProfile::BellmanBudge,
+        _ => KeyProfile::KrumhanslKessler,
+    };
+    Ok(core_find_key_with_profile(&weighted, prof)
+        .into_iter()
+        .take(6)
+        .map(|e| (e.key.to_string(), e.correlation))
+        .collect())
+}
+
+#[pyfunction]
+pub fn analyze_pcset(
+    pcs: Vec<u8>,
+) -> (Option<String>, Vec<u8>, Vec<u8>, [u8; 6], Option<String>, Option<String>) {
+    let info = PCSet::from_pcs(pcs).describe();
+    (
+        info.forte,
+        info.prime_form,
+        info.normal_form,
+        info.interval_vector,
+        info.z_mate_forte,
+        info.complement_forte,
+    )
+}
+
+#[pyfunction]
+pub fn twelve_tone_matrix(row: Vec<u8>) -> PyResult<(Vec<Vec<u8>>, bool, bool)> {
+    if row.len() != 12 {
+        return Err(PyValueError::new_err("tone row must have exactly 12 pitch classes"));
+    }
+    let mut arr = [0u8; 12];
+    arr.copy_from_slice(&row);
+    let tr = ToneRow::new(arr).map_err(to_py_err)?;
+    let comb = tr.hexachordal_combinatoriality();
+    Ok((
+        tr.matrix().iter().map(|r| r.to_vec()).collect(),
+        tr.is_all_interval(),
+        comb.is_all_combinatorial,
+    ))
+}
+
+#[pyfunction]
+#[pyo3(signature = (cantus_notes, key_str, species="first", position="above"))]
+pub fn solve_species_counterpoint(
+    cantus_notes: Vec<String>,
+    key_str: &str,
+    species: &str,
+    position: &str,
+) -> PyResult<(Vec<Vec<String>>, usize, String)> {
+    let cf: Vec<CorePitch> = cantus_notes
+        .iter()
+        .map(|s| s.parse::<CorePitch>())
+        .collect::<Result<_, _>>()
+        .map_err(to_py_err)?;
+    let key: CoreKey = key_str.parse().map_err(to_py_err)?;
+    let sp = if species.eq_ignore_ascii_case("fourth") || species == "4" {
+        SpeciesKind::Fourth
+    } else if species.eq_ignore_ascii_case("second") || species == "2" {
+        SpeciesKind::Second
+    } else {
+        SpeciesKind::First
+    };
+    let pos = if position.eq_ignore_ascii_case("below") {
+        CounterpointPosition::Below
+    } else {
+        CounterpointPosition::Above
+    };
+    let sol = core_solve_cp(&cf, &key, sp, pos).map_err(to_py_err)?;
+    let lines = sol.steps.into_iter().map(|s| s.counterpoint).collect();
+    Ok((lines, sol.parallel_5ths_8ves, sol.rule_summary))
+}
+
+#[pyfunction]
+pub fn realize_figured_bass(
+    spec: &str,
+    key_str: &str,
+) -> PyResult<(Vec<Vec<String>>, u32, usize)> {
+    let key: CoreKey = key_str.parse().map_err(to_py_err)?;
+    let events = parse_figured_bass_line(spec).map_err(to_py_err)?;
+    let real = core_realize_fb(&events, &key).map_err(to_py_err)?;
+    let satb = real.steps.into_iter().map(|s| s.pitches).collect();
+    Ok((satb, real.total_l1_semitones, real.parallel_fifths_octaves))
+}
+
+#[pyfunction]
+pub fn decode_midi_spelled(bytes: &[u8]) -> PyResult<(f64, Vec<(f64, f64, String)>)> {
+    let (bpm, tl) = core_decode_midi_spelled(bytes).map_err(to_py_err)?;
+    let notes = tl
+        .events()
+        .iter()
+        .map(|ev| (ev.onset.to_f64(), ev.duration.to_f64(), ev.value.pitch.to_string()))
+        .collect();
+    Ok((bpm, notes))
+}
+
+#[pyfunction]
+pub fn decode_kern(text: &str) -> PyResult<(String, f64, i16, Vec<(f64, f64, String)>)> {
+    let dec = core_decode_kern(text).map_err(to_py_err)?;
+    let notes = dec
+        .timeline
+        .events()
+        .iter()
+        .map(|ev| (ev.onset.to_f64(), ev.duration.to_f64(), ev.value.pitch.to_string()))
+        .collect();
+    Ok((dec.title, dec.bpm, dec.key_fifths, notes))
+}
+
+#[pyfunction]
+pub fn decode_romantext(
+    text: &str,
+) -> PyResult<(String, Vec<(i32, f64, String, String, Option<String>)>)> {
+    let score = core_decode_romantext(text).map_err(to_py_err)?;
+    let spans = score
+        .spans
+        .into_iter()
+        .map(|s| (s.measure, s.beat, s.key, s.roman, s.chord_symbol))
+        .collect();
+    Ok((score.title, spans))
+}
+
+#[pyfunction]
+#[pyo3(signature = (pitch_names, tonic_name="C4"))]
+pub fn compare_tunings(
+    pitch_names: Vec<String>,
+    tonic_name: &str,
+) -> PyResult<Vec<(String, String, Vec<(String, f64, f64)>)>> {
+    let pitches: Vec<CorePitch> = pitch_names
+        .iter()
+        .map(|s| s.parse::<CorePitch>())
+        .collect::<Result<_, _>>()
+        .map_err(to_py_err)?;
+    let tonic: CorePitch = tonic_name.parse().map_err(to_py_err)?;
+    Ok(core_compare_tunings(&pitches, tonic)
+        .into_iter()
+        .map(|row| {
+            let notes = row
+                .notes
+                .into_iter()
+                .map(|m| (m.pitch, m.hz, m.cents_vs_12tet))
+                .collect();
+            (row.id, row.name, notes)
+        })
+        .collect())
+}
+
 /// Register all `amadeus` classes and functions onto any PyO3 module (reusable by `barry-py`!).
 pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyInterval>()?;
@@ -577,7 +755,17 @@ pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(voice_lead, m)?)?;
     m.add_function(wrap_pyfunction!(guitar_fingerings, m)?)?;
     m.add_function(wrap_pyfunction!(find_key, m)?)?;
+    m.add_function(wrap_pyfunction!(find_key_with_profile, m)?)?;
     m.add_function(wrap_pyfunction!(neo_riemannian_path, m)?)?;
+    m.add_function(wrap_pyfunction!(spell_midi_notes, m)?)?;
+    m.add_function(wrap_pyfunction!(analyze_pcset, m)?)?;
+    m.add_function(wrap_pyfunction!(twelve_tone_matrix, m)?)?;
+    m.add_function(wrap_pyfunction!(solve_species_counterpoint, m)?)?;
+    m.add_function(wrap_pyfunction!(realize_figured_bass, m)?)?;
+    m.add_function(wrap_pyfunction!(decode_midi_spelled, m)?)?;
+    m.add_function(wrap_pyfunction!(decode_kern, m)?)?;
+    m.add_function(wrap_pyfunction!(decode_romantext, m)?)?;
+    m.add_function(wrap_pyfunction!(compare_tunings, m)?)?;
     Ok(())
 }
 

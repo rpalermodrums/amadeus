@@ -5,14 +5,15 @@ use amadeus_audio::{
     AuditionConfig, SynthPatch,
 };
 use amadeus_core::{
-    analyze_chord_in_key, analyze_notes_full, detect_cadence, detect_chords, find_key,
-    neo_riemannian_shortest_path, voice_lead_progression, Chord, EqualTemperament, Fretboard, Key,
-    Meter, Pitch, Rational, Scale, SymbolStyle, TimedEvent, Timeline, VoiceLeadConfig, Voicing,
-    VoicingStyle,
+    analyze_chord_in_key, analyze_notes_full, analyze_progression_full, detect_cadence,
+    detect_chords, find_key, neo_riemannian_shortest_path, parse_figured_bass_line,
+    realize_figured_bass, spell_midi_notes, voice_lead_progression, Chord, EqualTemperament,
+    Fretboard, Key, Meter, PCSet, Pitch, Ps13Config, Rational, Scale, SymbolStyle, TimedEvent,
+    Timeline, ToneRow, VoiceLeadConfig, Voicing, VoicingStyle,
 };
 use amadeus_io::{
-    decode_midi_pitched, decode_musicxml, encode_lilypond, encode_midi_bytes, encode_musicxml,
-    write_wav_file, MidiOptions, NoteEvent,
+    decode_kern, decode_midi_spelled, decode_musicxml, decode_romantext, encode_lilypond,
+    encode_midi_bytes, encode_musicxml, write_wav_file, MidiOptions, NoteEvent,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -223,7 +224,7 @@ enum Command {
         #[arg(long)]
         rootless: bool,
     },
-    /// Analyze any Standard MIDI (`.mid`) or MusicXML (`.musicxml`/`.xml`) score: key, chords, Roman numerals, Tonnetz & NCTs
+    /// Analyze any MIDI (`.mid`), MusicXML (`.musicxml`/`.xml`), Humdrum `**kern` (`.krn`), or RomanText (`.rntxt`) score
     AnalyzeFile {
         file: PathBuf,
         #[arg(long, default_value_t = 2)]
@@ -233,6 +234,33 @@ enum Command {
     Tonnetz {
         from: String,
         to: String,
+    },
+    /// Realize a Baroque figured bass line into 4-part SATB via Viterbi DP
+    FiguredBass {
+        #[arg(long)]
+        key: String,
+        spec: String,
+        #[arg(long)]
+        play: bool,
+        #[arg(long, default_value_t = 84.0)]
+        bpm: f64,
+        #[arg(long, value_enum, default_value_t = PatchArg::Piano)]
+        patch: PatchArg,
+    },
+    /// Inspect any pitch-class set (all 224 Forte classes, ICV, Z-mate, complement, symmetries)
+    PcSet {
+        #[arg(required = true)]
+        pcs: Vec<u8>,
+    },
+    /// Build a 12x12 serial matrix and analyze hexachordal combinatoriality for a 12-tone row
+    ToneRow {
+        #[arg(required = true)]
+        pcs: Vec<u8>,
+    },
+    /// Contextually spell MIDI note numbers using Meredith's PS13s1 pitch speller
+    Spell {
+        #[arg(required = true)]
+        midis: Vec<u8>,
     },
 }
 
@@ -460,21 +488,42 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .and_then(|s| s.to_str())
                 .unwrap_or("")
                 .to_ascii_lowercase();
-            let (label, bpm, tl) = if ext == "xml" || ext == "musicxml" {
+            let (label, bpm, report) = if ext == "rntxt" {
+                let text = std::fs::read_to_string(&file)?;
+                let score = decode_romantext(&text)?;
+                let rep = analyze_progression_full(&score.timeline, None, None);
+                (score.title, 120.0, rep)
+            } else if ext == "krn" || ext == "kern" {
+                let text = std::fs::read_to_string(&file)?;
+                let dec = decode_kern(&text)?;
+                let pitch_tl = dec.timeline.map_values(|n| n.pitch);
+                let (_, rep) = analyze_notes_full(
+                    &pitch_tl,
+                    Rational::from_int(window_beats.clamp(1, 8)),
+                    None,
+                );
+                (dec.title, dec.bpm, rep)
+            } else if ext == "xml" || ext == "musicxml" {
                 let text = std::fs::read_to_string(&file)?;
                 let dec = decode_musicxml(&text)?;
-                (dec.title, dec.bpm, dec.timeline)
+                let pitch_tl = dec.timeline.map_values(|n| n.pitch);
+                let (_, rep) = analyze_notes_full(
+                    &pitch_tl,
+                    Rational::from_int(window_beats.clamp(1, 8)),
+                    None,
+                );
+                (dec.title, dec.bpm, rep)
             } else {
                 let bytes = std::fs::read(&file)?;
-                let (bpm, tl) = decode_midi_pitched(&bytes)?;
-                (file.display().to_string(), bpm, tl)
+                let (bpm, tl) = decode_midi_spelled(&bytes)?;
+                let pitch_tl = tl.map_values(|n| n.pitch);
+                let (_, rep) = analyze_notes_full(
+                    &pitch_tl,
+                    Rational::from_int(window_beats.clamp(1, 8)),
+                    None,
+                );
+                (file.display().to_string(), bpm, rep)
             };
-            let pitch_tl = tl.map_values(|n| n.pitch);
-            let (_, report) = analyze_notes_full(
-                &pitch_tl,
-                Rational::from_int(window_beats.clamp(1, 8)),
-                None,
-            );
             println!(
                 "Score: {} | Key: {} (r={:.2}) | {:.0} BPM | {} bars | {} chord spans",
                 label,
@@ -534,6 +583,92 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 None => println!("No triadic Neo-Riemannian path for {from} → {to}."),
             }
+        }
+        Command::FiguredBass {
+            key,
+            spec,
+            play,
+            bpm,
+            patch,
+        } => {
+            let k: Key = key.parse()?;
+            let events = parse_figured_bass_line(&spec)?;
+            let real = realize_figured_bass(&events, &k)?;
+            println!(
+                "Figured Bass in {} | L1 = {} st | contrary outer = {} | parallel 5ths/8ves = {}",
+                real.key, real.total_l1_semitones, real.contrary_outer_count, real.parallel_fifths_octaves
+            );
+            let mut tl_evs = Vec::new();
+            let mut cursor = Rational::ZERO;
+            for (step, (ev, v)) in real.steps.iter().zip(events.iter().zip(real.voicings.iter())) {
+                println!(
+                    "  {:>2}. {:<4} {:<6} -> [{}]",
+                    step.index + 1,
+                    step.bass,
+                    step.figures,
+                    step.pitches.join(" ")
+                );
+                for (vi, &p) in v.pitches().iter().enumerate() {
+                    tl_evs.push(TimedEvent::new(cursor, ev.duration, NoteEvent::new(p, 88).with_voice(vi)));
+                }
+                cursor = cursor + ev.duration;
+            }
+            if play {
+                emit_all(
+                    &Timeline::from_events(tl_evs),
+                    bpm,
+                    0.50,
+                    8.0,
+                    patch.into(),
+                    true,
+                    None,
+                    None,
+                    None,
+                    None,
+                    "figured-bass",
+                )?;
+            }
+        }
+        Command::PcSet { pcs } => {
+            let set = PCSet::from_pcs(pcs);
+            let info = set.describe();
+            println!("PCSet:      {set}");
+            println!("Forte:      {}", info.forte.as_deref().unwrap_or("—"));
+            println!("Prime form: {:?}", info.prime_form);
+            println!("Normal:     {:?}", info.normal_form);
+            println!("ICV:        {:?}", info.interval_vector);
+            println!("Z-mate:     {}", info.z_mate_forte.as_deref().unwrap_or("—"));
+            println!("Complement: {}", info.complement_forte.as_deref().unwrap_or("—"));
+            println!("T-sym / I-sym: {:?} / {:?}", info.t_symmetries, info.i_symmetries);
+        }
+        Command::ToneRow { pcs } => {
+            if pcs.len() != 12 {
+                return Err("tone row requires exactly 12 pitch classes (0..11)".into());
+            }
+            let mut arr = [0u8; 12];
+            arr.copy_from_slice(&pcs);
+            let tr = ToneRow::new(arr)?;
+            let comb = tr.hexachordal_combinatoriality();
+            println!(
+                "ToneRow | all-interval={} | H0={} | all-comb={}",
+                tr.is_all_interval(),
+                comb.first_hexachord_forte.as_deref().unwrap_or("—"),
+                comb.is_all_combinatorial
+            );
+            println!(
+                "Combinatorial levels: P={:?} I={:?} R={:?} RI={:?}",
+                comb.prime_levels, comb.inversion_levels, comb.retrograde_levels, comb.retrograde_inversion_levels
+            );
+            for row in tr.matrix() {
+                let cols: Vec<String> = row.iter().map(|n| format!("{n:>2}")).collect();
+                println!("  {}", cols.join(" "));
+            }
+        }
+        Command::Spell { midis } => {
+            let notes: Vec<(u8, f64)> = midis.into_iter().map(|m| (m, 1.0)).collect();
+            let spelled = spell_midi_notes(&notes, &Ps13Config::default())?;
+            let names: Vec<String> = spelled.into_iter().map(|p| p.to_string()).collect();
+            println!("{}", names.join(" "));
         }
     }
     Ok(())
