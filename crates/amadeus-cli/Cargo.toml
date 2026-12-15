@@ -19,4 +19,7 @@ amadeus-core.workspace = true
 amadeus-score.workspace = true
 amadeus-xenharmonic.workspace = true
 amadeus-io.workspace = true
+amadeus-mcp.workspace = true
+amadeus-ml.workspace = true
 clap.workspace = true
+serde_json.workspace = true

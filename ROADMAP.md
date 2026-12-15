@@ -48,8 +48,8 @@
 - [x] **Wave 4D (`v0.5.0`)**: Native `nih_plug::editor::Editor` lock-free GUI (`amadeus-plug`: Tonnetz + Chew 3D Spiral Array + RGBA/SVG renderer), live runtime `dlopen` ODDSound `MTS-ESP` IPC Master broadcaster (`mts_master.rs`), and cross-platform macOS/Linux/Windows plugin CI (`.github/workflows/plugins.yml`)
 
 ## Horizon 5 (`v0.6.0` → `v1.0.0`) — Agentic MCP, Constrained Neural Sidecars, Collaborative Jam & `1.0`
-- [ ] **Wave 5A (`v0.6.0`)**: `amadeus-mcp` & `barry-mcp` Model Context Protocol servers for zero-hallucination AI music verification, arrangement & engraving
-- [ ] **Wave 5B (`v0.7.0`)**: Optional out-of-core `amadeus-ml` / `barry-ml` (`Candle` / ONNX / WebGPU) polyphonic audio-to-score transcription & micro-groove sidecars gated by `barry-core`'s deterministic symbolic guard (ADR-010)
+- [x] **Wave 5A (`v0.7.0`)**: `amadeus-mcp` & `barry-mcp` Model Context Protocol (`2024-11-05`) JSON-RPC 2.0 `stdio` + WASM servers exposing 20 deterministic music-theory tools (`10` in `amadeus-mcp`, `10` in `barry-mcp`) for zero-hallucination AI verification, arrangement & engraving
+- [x] **Wave 5B (`v0.7.0`)**: Optional out-of-core `amadeus-ml` (Hann-windowed CQT + Klapuri iterative overtone peeling + hysteresis note tracker + pluggable `ExternalSidecarFrameSpec` → `PS13s1` → `VoSA` → `Score`/MusicXML/ABC) & `barry-ml` constrained sidecars gated by deterministic symbolic guards (ADR-010)
 - [ ] **Wave 5C (`v0.8.0`)**: Peer-to-peer WebRTC symbolic MIDI 2.0 UMP Jam Room (`jam.html` — 12th studio) synthesized locally via `amadeus_worklet.wasm`
 - [ ] **Wave 5D (`v0.9.0`)**: 1,000+ work reproducible open corpus harness (`371` Bach Chorales `**kern`, `.rntxt`, `.abc`, BYO `wjazzd.db`) & interactive *Theory of Theories* monograph
 - [ ] **Wave 5E (`v1.0.0`)**: Continuous `cargo-fuzz` across all parsers, `cargo-semver-checks`, `<15 MB` Tauri v2 desktop/iPad companion app, and lockstep `v1.0.0` GA launch across crates.io, PyPI & npm

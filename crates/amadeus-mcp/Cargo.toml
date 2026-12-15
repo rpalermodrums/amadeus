@@ -1,0 +1,22 @@
+[package]
+name = "amadeus-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords = ["mcp", "music-theory", "ai-agent", "json-rpc", "counterpoint"]
+categories = ["multimedia::audio", "science", "development-tools"]
+description = "Model Context Protocol (MCP) JSON-RPC 2.0 server exposing 10 deterministic amadeus music-theory tools over stdio and WASM"
+
+[[bin]]
+name = "amadeus-mcp"
+path = "src/main.rs"
+
+[dependencies]
+amadeus-core.workspace = true
+amadeus-xenharmonic.workspace = true
+amadeus-score.workspace = true
+amadeus-io.workspace = true
+serde.workspace = true
+serde_json.workspace = true

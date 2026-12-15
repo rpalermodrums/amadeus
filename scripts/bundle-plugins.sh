@@ -7,7 +7,7 @@ PLUG_DIR="${ROOT_DIR}/crates/amadeus-plug"
 OUT_DIR="${ROOT_DIR}/dist/plugins"
 PLUGIN_NAME="Amadeus Theory MIDI-FX"
 BUNDLE_ID="dev.amadeus-music.amadeus-plug"
-VERSION="0.5.0"
+VERSION="0.7.0"
 
 if [[ "${1:-}" != "--skip-build" ]]; then
   echo "==> Building amadeus-plug (--release)..."

@@ -1223,6 +1223,44 @@ pub fn unroll_score_repeats(score_json: &str) -> PyResult<String> {
     serde_json::to_string(&unrolled).map_err(to_py_err)
 }
 
+#[pyfunction]
+pub fn call_amadeus_mcp_json(request_json: &str) -> Option<String> {
+    amadeus_mcp::handle_mcp_jsonrpc(request_json)
+}
+
+#[pyfunction]
+pub fn list_amadeus_mcp_tools_json() -> String {
+    serde_json::to_string(&amadeus_mcp::list_tools()).unwrap_or_else(|_| "[]".to_string())
+}
+
+#[pyfunction]
+#[pyo3(signature = (wav_bytes, bpm=120.0))]
+pub fn transcribe_wav_to_score_json(wav_bytes: &[u8], bpm: f64) -> PyResult<String> {
+    let cfg = amadeus_ml::TranscribeConfig {
+        bpm,
+        ..amadeus_ml::TranscribeConfig::default()
+    };
+    let report = amadeus_ml::transcribe_wav_bytes_to_score(wav_bytes, &cfg).map_err(to_py_err)?;
+    serde_json::to_string(&report).map_err(to_py_err)
+}
+
+#[pyfunction]
+#[pyo3(signature = (samples, sample_rate=44100, channels=1, bpm=120.0))]
+pub fn transcribe_pcm_to_score_json(
+    samples: Vec<f32>,
+    sample_rate: u32,
+    channels: u16,
+    bpm: f64,
+) -> PyResult<String> {
+    let cfg = amadeus_ml::TranscribeConfig {
+        bpm,
+        ..amadeus_ml::TranscribeConfig::default()
+    };
+    let report = amadeus_ml::transcribe_pcm_to_score(&samples, sample_rate, channels, &cfg)
+        .map_err(to_py_err)?;
+    serde_json::to_string(&report).map_err(to_py_err)
+}
+
 /// Register all `amadeus` classes and functions onto any PyO3 module (reusable by `barry-py`!).
 pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyInterval>()?;
@@ -1268,6 +1306,10 @@ pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(decode_mei, m)?)?;
     m.add_function(wrap_pyfunction!(encode_mei, m)?)?;
     m.add_function(wrap_pyfunction!(unroll_score_repeats, m)?)?;
+    m.add_function(wrap_pyfunction!(call_amadeus_mcp_json, m)?)?;
+    m.add_function(wrap_pyfunction!(list_amadeus_mcp_tools_json, m)?)?;
+    m.add_function(wrap_pyfunction!(transcribe_wav_to_score_json, m)?)?;
+    m.add_function(wrap_pyfunction!(transcribe_pcm_to_score_json, m)?)?;
     Ok(())
 }
 

@@ -353,6 +353,28 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Transcribe a polyphonic .wav file into PS13s1-spelled VoSA voices, Score, MusicXML & ABC
+    TranscribeWav {
+        file: PathBuf,
+        #[arg(long, default_value_t = 120.0)]
+        bpm: f64,
+        #[arg(long)]
+        musicxml: Option<PathBuf>,
+        #[arg(long)]
+        abc: Option<PathBuf>,
+    },
+    /// Invoke any of the 10 amadeus-mcp JSON-RPC 2.0 tools directly from the terminal
+    McpCall {
+        /// Tool name (omit to execute tools/list)
+        #[arg(long)]
+        tool: Option<String>,
+        /// JSON arguments string for --tool
+        #[arg(long, default_value = "{}")]
+        args: String,
+        /// Optional raw JSON-RPC 2.0 request line (overrides --tool/--args)
+        #[arg(long)]
+        request: Option<String>,
+    },
 }
 
 fn main() {
@@ -1134,6 +1156,83 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 );
             } else {
                 println!("{rendered}");
+            }
+        }
+        Command::TranscribeWav {
+            file,
+            bpm,
+            musicxml,
+            abc,
+        } => {
+            let bytes = std::fs::read(&file)?;
+            let title = file
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Transcribed Audio")
+                .to_string();
+            let report = amadeus_ml::transcribe_wav_bytes_to_score(
+                &bytes,
+                &amadeus_ml::TranscribeConfig {
+                    bpm,
+                    title,
+                    ..amadeus_ml::TranscribeConfig::default()
+                },
+            )?;
+            println!(
+                "Transcribed {} ({:.2}s @ {} Hz, backend={}): key={}, {} notes across {} VoSA voices",
+                file.display(),
+                report.duration_seconds,
+                report.sample_rate,
+                report.backend,
+                report.detected_key,
+                report.notes.len(),
+                report.voices.len()
+            );
+            for n in report.notes.iter().take(24) {
+                println!(
+                    "  beat {:>5.2} (dur {:>4.2})  {:<4} (MIDI {:>3})  conf={:.2}  [{}]",
+                    n.onset_beats, n.duration_beats, n.pitch, n.midi, n.confidence, n.voice_label
+                );
+            }
+            if let Some(xml_p) = musicxml {
+                std::fs::write(&xml_p, &report.musicxml)?;
+                println!("Wrote MusicXML: {}", xml_p.display());
+            }
+            if let Some(abc_p) = abc {
+                std::fs::write(&abc_p, &report.abc)?;
+                println!("Wrote ABC:      {}", abc_p.display());
+            }
+        }
+        Command::McpCall {
+            tool,
+            args,
+            request,
+        } => {
+            let req_str = if let Some(raw) = request {
+                raw
+            } else if let Some(tool_name) = tool {
+                let parsed_args: serde_json::Value = serde_json::from_str(&args)?;
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                        "name": tool_name,
+                        "arguments": parsed_args
+                    }
+                })
+                .to_string()
+            } else {
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/list",
+                    "params": {}
+                })
+                .to_string()
+            };
+            if let Some(reply) = amadeus_mcp::handle_mcp_jsonrpc(&req_str) {
+                println!("{reply}");
             }
         }
     }

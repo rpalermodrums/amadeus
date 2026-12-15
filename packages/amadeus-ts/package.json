@@ -1,6 +1,6 @@
 {
   "name": "@rpalermodrums/amadeus",
-  "version": "0.5.0",
+  "version": "0.7.0",
   "description": "TypeScript + WebAssembly SDK for amadeus music theory & instant Web Audio auditioning",
   "type": "module",
   "main": "./dist/index.js",

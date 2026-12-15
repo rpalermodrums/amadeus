@@ -427,12 +427,45 @@
       </div>
       <div class="svg-box" id="plugGuiSvgBox" style="padding:10px; display:flex; justify-content:center"></div>
     </section>
+
+    <!-- LAB 9: Agentic MCP JSON-RPC 2.0 Tool Tester & Polyphonic WAV-to-Score Transcriber -->
+    <div class="grid-2">
+      <section class="card">
+        <div class="row" style="justify-content:space-between">
+          <h2>🤖 Agentic MCP Server Explorer (<code>amadeus-mcp</code>)</h2>
+          <span class="pill sky" id="mcpStatusPill">10 Deterministic Tools · 2024-11-05</span>
+        </div>
+        <p class="sub">Execute live <strong>Model Context Protocol (JSON-RPC 2.0)</strong> calls against all 10 zero-hallucination <code>amadeus-mcp</code> tools right in WASM, or copy the <code>stdio</code> config for Antigravity / Claude Desktop / Cursor.</p>
+        <div class="row">
+          <select id="mcpToolSel" style="flex:1"></select>
+          <button id="mcpRunBtn" class="btn-gold">▶ Execute MCP Call</button>
+          <button id="mcpCopyCfgBtn" class="btn-primary">📋 Copy mcp_config.json</button>
+        </div>
+        <textarea id="mcpArgsInput" rows="4" style="width:100%; background:#0a0e19; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px; font-family:ui-monospace,SFMono-Regular,monospace; font-size:0.74rem"></textarea>
+        <pre id="mcpRespOut" style="margin:0; max-height:175px; overflow:auto; background:#0a0e19; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:0.7rem; color:#86efac"></pre>
+      </section>
+
+      <section class="card">
+        <div class="row" style="justify-content:space-between">
+          <h2>🎙️ Polyphonic <code>.wav</code> Audio-to-Score Transcriber (<code>amadeus-ml</code>)</h2>
+          <span class="pill mint" id="mlStatusPill">CQT + Klapuri → PS13s1 → VoSA</span>
+        </div>
+        <p class="sub">Upload any <code>.wav</code> file or synthesize a live polyphonic chord <code>.wav</code> in WASM and transcribe it via Hann-windowed CQT + Klapuri overtone peeling into <code>PS13s1</code>-spelled <code>VoSA</code> voices, <code>Score</code>, MusicXML 4.0 &amp; ABC 2.1.</p>
+        <div class="row">
+          <button id="mlDemoBtn" class="btn-gold">🎙️ Synthesize &amp; Transcribe Demo .wav</button>
+          <input type="file" id="mlWavInput" accept=".wav,audio/wav" />
+        </div>
+        <div class="svg-box" id="mlSvgBox" style="padding:8px"></div>
+        <pre id="mlScoreOut" style="margin:0; max-height:110px; overflow:auto; background:#0a0e19; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:0.7rem; color:#93c5fd"></pre>
+      </section>
+    </div>
   </main>
 
   <script type="module">
     import init, {
       analyzeSpiralTensionChords,
       applyNeoRiemannian,
+      callAmadeusMcpJson,
       cantusFirmi,
       compareTunings,
       counterpointToMusicXml,
@@ -443,6 +476,7 @@
       exportMtsSysex,
       generateCpsSet,
       generateMosScale,
+      listAmadeusMcpToolsJson,
       reduceTimelineGttm,
       regularTemperaments,
       renderAmadeusPlugGuiSvg,
@@ -451,6 +485,8 @@
       renderVoiceLedPcm,
       separateVoicesVosa,
       solveCounterpoint,
+      synthesizeProgressionWav,
+      transcribeWavToScoreJson,
     } from "../pkg/amadeus_wasm.js";
 
     await init();
@@ -1398,6 +1434,125 @@
       };
     });
     refreshPlugGui();
+
+    // -------------------------------------------------------------------------
+    // LAB 9A: Agentic MCP JSON-RPC 2.0 Tool Explorer (amadeus-mcp)
+    // -------------------------------------------------------------------------
+    const mcpToolSel = document.getElementById("mcpToolSel");
+    const mcpArgsInput = document.getElementById("mcpArgsInput");
+    const mcpRespOut = document.getElementById("mcpRespOut");
+    const mcpStatusPill = document.getElementById("mcpStatusPill");
+
+    const MCP_DEFAULT_ARGS = {
+      amadeus_verify_counterpoint: { cantus: ["D4","F4","E4","D4","G4","F4","A4","G4","F4","E4","D4"], key: "D dorian", species: "fifth", position: "above" },
+      amadeus_realize_figured_bass: { spec: "C3, B2:6, C3, F2:65, G2:7, C3", key: "C major" },
+      amadeus_spell_and_separate_midi: { midis: [60, 64, 67, 72, 65, 69, 72] },
+      amadeus_analyze_spiral_and_tonnetz: { chords: ["Dm7", "G7", "Cmaj7"], key: "C major", from_chord: "C", to_chord: "Ab" },
+      amadeus_reduce_gttm_hierarchy: { input: "Cmaj7 Am7 Dm7 G7 Em7 A7 Dm7 G7 Cmaj7", key: "C major", threshold: 0.40 },
+      amadeus_xenharmonic_explore: { mode: "mos", edo: 31, generator: 18, size: 7 },
+      amadeus_analyze_pcset_and_row: { pcs: [0, 1, 4, 8], tone_row: [10, 5, 0, 11, 9, 6, 1, 3, 7, 8, 2, 4] },
+      amadeus_convert_notation: { content: "X:1\nT:Volta\nM:4/4\nL:1/4\nK:G\n|: G B d g | [1 f e d c :| [2 f a g2 |]", from: "abc", to: "mei", unroll_repeats: true },
+      amadeus_export_midi2_and_mts: { chords: ["Dm7", "G7", "Cmaj7"], tuning: "ji5", tonic: "C4" },
+      amadeus_parse_roman_dialect: { roman: "I6", key: "C major", dialect: "classical" },
+    };
+
+    const mcpTools = JSON.parse(listAmadeusMcpToolsJson());
+    mcpStatusPill.textContent = `${mcpTools.length} Deterministic Tools · 2024-11-05`;
+    mcpToolSel.innerHTML = mcpTools
+      .map(t => `<option value="${t.name}">${t.name}</option>`)
+      .join("");
+
+    function loadMcpToolArgs() {
+      const name = mcpToolSel.value;
+      mcpArgsInput.value = JSON.stringify(MCP_DEFAULT_ARGS[name] || {}, null, 2);
+    }
+    function runMcpCall() {
+      try {
+        const name = mcpToolSel.value;
+        const args = JSON.parse(mcpArgsInput.value || "{}");
+        const req = JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        });
+        const raw = callAmadeusMcpJson(req);
+        const parsed = JSON.parse(raw);
+        const isErr = parsed && parsed.result && parsed.result.isError;
+        mcpStatusPill.textContent = isErr ? `⚠ ${name} error` : `✓ ${name} OK`;
+        mcpRespOut.textContent = JSON.stringify(parsed, null, 2);
+      } catch (err) {
+        mcpStatusPill.textContent = `⚠ JSON Error`;
+        mcpRespOut.textContent = String(err);
+      }
+    }
+    mcpToolSel.onchange = () => { loadMcpToolArgs(); runMcpCall(); };
+    document.getElementById("mcpRunBtn").onclick = runMcpCall;
+    document.getElementById("mcpCopyCfgBtn").onclick = async () => {
+      const cfg = JSON.stringify({
+        mcpServers: {
+          amadeus: { command: "amadeus-mcp", args: [] }
+        }
+      }, null, 2);
+      try { await navigator.clipboard.writeText(cfg); } catch {}
+      mcpStatusPill.textContent = "✓ Copied mcp_config.json";
+    };
+    loadMcpToolArgs();
+    runMcpCall();
+
+    // -------------------------------------------------------------------------
+    // LAB 9B: Polyphonic WAV Audio-to-Score Transcriber (amadeus-ml)
+    // -------------------------------------------------------------------------
+    const mlStatusPill = document.getElementById("mlStatusPill");
+    const mlSvgBox = document.getElementById("mlSvgBox");
+    const mlScoreOut = document.getElementById("mlScoreOut");
+    const mlWavInput = document.getElementById("mlWavInput");
+
+    function renderTranscriptionReport(report) {
+      const notes = report.notes || [];
+      mlStatusPill.textContent = `✓ ${report.detected_key} · ${notes.length} notes · ${(report.voices || []).length} VoSA voices`;
+      const maxBeat = Math.max(4, ...notes.map(n => n.onset_beats + n.duration_beats));
+      const minMidi = notes.length ? Math.min(...notes.map(n => n.midi)) - 2 : 48;
+      const maxMidi = notes.length ? Math.max(...notes.map(n => n.midi)) + 2 : 72;
+      const W = 520, H = 155, padL = 28, padR = 12, padT = 14, padB = 18;
+      const xAt = (b) => padL + (b / maxBeat) * (W - padL - padR);
+      const yAt = (m) => padT + (1 - (m - minMidi) / Math.max(1, maxMidi - minMidi)) * (H - padT - padB);
+      let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-height:160px;display:block">`;
+      notes.forEach((n) => {
+        const col = VOICE_COLORS[(n.voice_index || 0) % VOICE_COLORS.length];
+        const x = xAt(n.onset_beats);
+        const w = Math.max(8, xAt(n.onset_beats + n.duration_beats) - x - 2);
+        const y = yAt(n.midi);
+        svg += `<rect x="${x.toFixed(1)}" y="${(y - 5.5).toFixed(1)}" width="${w.toFixed(1)}" height="11" rx="3" fill="${col}" opacity="0.88"/>`;
+        svg += `<text x="${(x + w / 2).toFixed(1)}" y="${(y + 3).toFixed(1)}" text-anchor="middle" font-size="8" font-weight="700" fill="#0b0e16">${n.pitch}</text>`;
+      });
+      svg += `</svg>`;
+      mlSvgBox.innerHTML = svg;
+      mlScoreOut.textContent = report.abc || report.musicxml || "";
+    }
+
+    function runDemoWavTranscription() {
+      try {
+        const wavBytes = synthesizeProgressionWav(["C", "F", "G", "C"], 120);
+        const rep = JSON.parse(transcribeWavToScoreJson(new Uint8Array(wavBytes), 120));
+        renderTranscriptionReport(rep);
+      } catch (err) {
+        mlStatusPill.textContent = `⚠ Transcribe error: ${err}`;
+      }
+    }
+    document.getElementById("mlDemoBtn").onclick = runDemoWavTranscription;
+    mlWavInput.onchange = async () => {
+      const f = mlWavInput.files && mlWavInput.files[0];
+      if (!f) return;
+      try {
+        const buf = new Uint8Array(await f.arrayBuffer());
+        const rep = JSON.parse(transcribeWavToScoreJson(buf, 120));
+        renderTranscriptionReport(rep);
+      } catch (err) {
+        mlStatusPill.textContent = `⚠ WAV decode error: ${err}`;
+      }
+    };
+    runDemoWavTranscription();
   </script>
 </body>
 </html>

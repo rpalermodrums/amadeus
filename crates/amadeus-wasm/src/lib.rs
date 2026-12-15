@@ -1729,3 +1729,61 @@ pub fn render_amadeus_plug_gui_svg_js(
 
     Ok(svg)
 }
+
+#[wasm_bindgen(js_name = "callAmadeusMcpJson")]
+pub fn call_amadeus_mcp_json_js(request_json: &str) -> String {
+    amadeus_mcp::handle_mcp_jsonrpc(request_json).unwrap_or_default()
+}
+
+#[wasm_bindgen(js_name = "listAmadeusMcpToolsJson")]
+pub fn list_amadeus_mcp_tools_json_js() -> String {
+    serde_json::to_string(&amadeus_mcp::list_tools()).unwrap_or_else(|_| "[]".to_string())
+}
+
+#[wasm_bindgen(js_name = "transcribeWavToScoreJson")]
+pub fn transcribe_wav_to_score_json_js(wav_bytes: &[u8], bpm: f64) -> Result<String, JsValue> {
+    let cfg = amadeus_ml::TranscribeConfig {
+        bpm: if bpm.is_finite() && bpm >= 30.0 { bpm } else { 120.0 },
+        ..amadeus_ml::TranscribeConfig::default()
+    };
+    let report = amadeus_ml::transcribe_wav_bytes_to_score(wav_bytes, &cfg).map_err(to_js_err)?;
+    serde_json::to_string(&report).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "transcribePcmToScoreJson")]
+pub fn transcribe_pcm_to_score_json_js(
+    samples: &[f32],
+    sample_rate: u32,
+    channels: u16,
+    bpm: f64,
+) -> Result<String, JsValue> {
+    let cfg = amadeus_ml::TranscribeConfig {
+        bpm: if bpm.is_finite() && bpm >= 30.0 { bpm } else { 120.0 },
+        ..amadeus_ml::TranscribeConfig::default()
+    };
+    let report =
+        amadeus_ml::transcribe_pcm_to_score(samples, sample_rate, channels, &cfg).map_err(to_js_err)?;
+    serde_json::to_string(&report).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "synthesizeProgressionWav")]
+pub fn synthesize_progression_wav_js(symbols: Vec<String>, bpm: f64) -> Result<Vec<u8>, JsValue> {
+    let chords: Vec<Chord> = symbols
+        .iter()
+        .map(|s| s.parse::<Chord>())
+        .collect::<Result<_, _>>()
+        .map_err(to_js_err)?;
+    let tl = progression_to_timeline(&chords, 4, Rational::from_int(2));
+    let cfg = AuditionConfig {
+        bpm: bpm.clamp(45.0, 220.0),
+        swing_ratio: 0.50,
+        strum_ms: 0.0,
+        sample_rate: 44_100,
+        patch: SynthPatch::ElectricPiano,
+        tail_seconds: 0.4,
+        room_ambience: false,
+        ..Default::default()
+    };
+    let buf = render_timeline(&tl, &cfg, &EqualTemperament::default());
+    encode_wav_bytes(&buf.samples, buf.sample_rate, 2).map_err(to_js_err)
+}

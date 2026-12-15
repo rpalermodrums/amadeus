@@ -1,0 +1,22 @@
+[package]
+name = "amadeus-ml"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords = ["music-theory", "audio-to-score", "transcription", "cqt", "polyphonic"]
+categories = ["multimedia::audio", "science", "algorithms"]
+description = "Optional out-of-core polyphonic PCM/WAV audio-to-score transcription & external neural sidecar bridge for amadeus (ADR-010)"
+
+[dependencies]
+amadeus-core.workspace = true
+amadeus-score.workspace = true
+amadeus-io.workspace = true
+hound.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+amadeus-audio = { path = "../amadeus-audio", default-features = false }
