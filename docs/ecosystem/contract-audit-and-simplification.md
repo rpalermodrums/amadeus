@@ -3,7 +3,14 @@
 An adversarial, source-verified audit across all seven components of the musical ecosystem — **`AURAL`**, **`pocket`**, **`pocket-apps`**, **`amadeus`**, **`barry`**, **`kiln`**, and **`dsp-lab`** — comparing our stated architectural contracts (`AGENTS.md`, `SPEC.md`, `decisions.md` ADRs, `architecture.md`, `ROADMAP.md`, and ecosystem docs) against what actually runs on `main` today.
 
 > [!IMPORTANT]
-> Every finding below was verified directly against source files on disk. Part I surfaces **28 concrete contract violations** grouped by architectural seam; Part II proposes **10 high-leverage simplifications** that cut roughly **35–50% of duplicated surface area** while making the remaining contract dramatically easier to uphold.
+> Every finding below was verified directly against source files on disk during the baseline contract audit. Part I surfaces **28 concrete contract violations** grouped by architectural seam; Part II proposes **10 high-leverage simplifications** that cut roughly **35–50% of duplicated surface area** while making the remaining contract dramatically easier to uphold.
+
+> [!TIP]
+> **Post-Audit Upstream Resolution Status (`v1.0 GA / v0.5 / Waves 4–7`):** Many of the highest-severity findings cataloged below have since been fixed upstream:
+> - **`pocket` (`main` PR #35 + PR #36):** Merged `Clasp` (`pocket.clasp/v1`) and deterministic timestamp-free `DOUBLE` WAV writing onto `main` (eliminating Finding #1's split-brain and timestamped `PEAK` chunks), and added `Chalk` multi-part transcription + AURAL clock reconciliation.
+> - **`amadeus v1.0.0` & `barry v1.0.0`:** Shipped 60fps `nih-plug` GUIs with `[16][128]` reference-counted `NoteOff` tracking & `MTS-ESP` Master IPC, bundled `49.8 KB` 6-bus 32-voice `amadeus-worklet` v2 inside `barry`'s 12 offline-PWA studios, added `amadeus-mcp` & `barry-mcp`, and formalized the 32-work four-century clean-room corpus.
+> - **`kiln v0.5.0`:** Added `LICENSE`, live bidirectional `PatchSpec` ↔ custom-wavetable Vital 1.5.5 ↔ Serum 2 translation (`kiln translate`), CMA-ES target-WAV inversion (`kiln match`), 11 physical engines, `<3 ms` browser `AudioWorklet`, 11-tool `kiln-mcp`, and zero-dependency Rust `KilnSynth.clap`/`.vst3`.
+> - **`dsp-lab` (Waves 4–7):** Fixed channel-isolated MPE (`Gate E5`), added ~3 ms anti-click voice stealing, `CC64` sustain/panic/seek, 16-zone `SampleZoneEngine`, 8×8 Householder `FdnReverb8`, cross-OS Rust `cpal`, sealed 28-bit Kaiser sinc + transient phase vocoder + BS.1770-4 `dBTP` AURAL kernel, Glass-Box Pocket Gates `E3`–`E9`, dual-clock `MusicalTransport`, and `clasp-bench`.
 
 ---
 
