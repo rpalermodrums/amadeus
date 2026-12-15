@@ -54,7 +54,8 @@ jobs:
       - name: Install ALSA development libraries (rodio)
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-python@v5
+      - id: setup-python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - uses: Swatinem/rust-cache@v2

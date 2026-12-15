@@ -6,6 +6,8 @@
 //! a lock-free native `Editor` GUI (Tonnetz + Chew 3D Spiral Array tensile strain), and live
 //! ODDSound `MTS-ESP` Master IPC broadcasting.
 
+#![allow(semicolon_in_expressions_from_macros)]
+
 pub mod gui;
 pub mod mts_master;
 
@@ -553,8 +555,8 @@ impl AmadeusPlug {
         let mut active_pcs = [false; 12];
         for n in 0..128usize {
             let mut held = false;
-            for ch in 0..16usize {
-                if self.out_refcounts[ch][n] > 0 {
+            for ch_counts in &self.out_refcounts {
+                if ch_counts[n] > 0 {
                     held = true;
                     break;
                 }

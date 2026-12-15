@@ -395,9 +395,9 @@
             <span class="text-xs text-[var(--muted-foreground)]">Archetypes:</span>
             <button type="button" data-bits="0,0,0,0" class="q4-preset px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:border-amber-500/50 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]">Weight 0 · Parent dim7</button>
             <button type="button" data-bits="1,0,0,0" class="q4-preset px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:border-amber-500/50 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]">Weight 1 · “Four Brothers” Dom7</button>
-            <button type="button" data-bits="1,1,0,0" class="q4-preset px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:border-amber-500/50 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]">Weight 2 · Important Minor m6</button>
+            <button type="button" data-bits="1,1,0,0" class="q4-preset px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:border-amber-500/50 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]">Weight 2 · Tonic Maj6 / min7</button>
             <button type="button" data-bits="1,0,1,0" class="q4-preset px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:border-amber-500/50 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]">Weight 2 · Tritone Dom7♭5</button>
-            <button type="button" data-bits="0,1,1,1" class="q4-preset px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:border-amber-500/50 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]">Weight 3 · Tonic Maj6</button>
+            <button type="button" data-bits="0,1,1,1" class="q4-preset px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:border-amber-500/50 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]">Weight 3 · Important Minor m6</button>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
@@ -2178,12 +2178,12 @@
         amadeusLabel = `${rootNote}7 Dominant Seventh (Forte 4-27) · Resolves by P5 or Tritone Sub`;
       } else if (weight === 2) {
         const opp = (bits[0] === 1 && bits[2] === 1) || (bits[1] === 1 && bits[3] === 1);
-        barryLabel = opp ? "T₆-Symmetric Dom7♭5 Family (2 tritone-opposite tones lowered)" : "Minor 6th Chord (“Important Minor” / Tonic m6 — 2 adjacent tones lowered)";
-        amadeusLabel = opp ? "French +6 / Dominant 7♭5 Whole-Tone Subset (Forte 4-25 [0,2,6,8])" : "Minor 6th / Enharmonic Half-Diminished Seventh m7♭5 (Forte 4-27)";
+        barryLabel = opp ? "T₆-Symmetric Dom7♭5 Family (2 tritone-opposite tones lowered)" : "Major 6th Tonic Family (2 adjacent tones lowered)";
+        amadeusLabel = opp ? "French +6 / Dominant 7♭5 Whole-Tone Subset (Forte 4-25 [0,2,6,8])" : "Major 6th / Relative Minor 7th (Forte 4-26 [0,3,5,8])";
       } else if (weight === 3) {
-        const sixthName = notes[bits.indexOf(0)].label.replace(/[0-9]/g, "");
-        barryLabel = `Major 6th Tonic Family (3 tones lowered; ${sixthName} retained from D${parentIdx})`;
-        amadeusLabel = "Major 6th / Relative Minor 7th (Forte 4-26 [0,3,5,8])";
+        const retainedName = notes[bits.indexOf(0)].label.replace(/[0-9]/g, "");
+        barryLabel = `Minor 6th Chord (“Important Minor” / Tonic m6 — 3 tones lowered; ${retainedName} retained from D${parentIdx})`;
+        amadeusLabel = "Minor 6th / Enharmonic Half-Diminished Seventh m7♭5 (Forte 4-27)";
       } else {
         barryLabel = "Adjacent Passing Diminished 7th (All 4 tones lowered by 1 semitone)";
         amadeusLabel = "Transposed T₋₁ Forte 4-28 Fully Diminished Seventh";
@@ -2283,7 +2283,7 @@
         if (isAct) { ctx.lineWidth = 2.2; ctx.strokeStyle = fg; ctx.stroke(); }
       }
       ctx.globalAlpha = 1; ctx.fillStyle = fg; ctx.font = "600 10px ui-monospace, monospace";
-      ["W0:dim", "W1:Dom7", "W2:m6/♭5", "W3:Maj6", "W4:dim"].forEach((lbl, wt) => ctx.fillText(lbl, 12 + wt * 53, 168));
+      ["W0:dim", "W1:Dom7", "W2:Maj6/♭5", "W3:min6", "W4:dim"].forEach((lbl, wt) => ctx.fillText(lbl, 12 + wt * 53, 168));
       ctx.restore();
     }
 
@@ -2548,6 +2548,10 @@
       // Header Audio controls
       document.getElementById("btn-audio-toggle").addEventListener("click", () => {
         audioEnabled = !audioEnabled;
+        if (masterGain && audioCtx) {
+          masterGain.gain.cancelScheduledValues(audioCtx.currentTime);
+          masterGain.gain.setValueAtTime(audioEnabled ? masterVol * 0.55 : 0, audioCtx.currentTime);
+        }
         document.getElementById("audio-label").textContent = audioEnabled ? "Studio Audio: On" : "Studio Audio: Muted";
         document.getElementById("audio-dot").className = `w-2 h-2 rounded-full ${audioEnabled ? "bg-emerald-500" : "bg-rose-500"}`;
         announce(audioEnabled ? "Studio audio enabled" : "Studio audio muted");
@@ -2555,7 +2559,10 @@
       document.getElementById("master-volume").addEventListener("input", (e) => {
         masterVol = Number(e.target.value) / 100;
         document.getElementById("volume-readout").textContent = `${e.target.value}%`;
-        if (masterGain && audioCtx) masterGain.gain.setValueAtTime(masterVol * 0.55, audioCtx.currentTime);
+        if (masterGain && audioCtx) {
+          masterGain.gain.cancelScheduledValues(audioCtx.currentTime);
+          masterGain.gain.setValueAtTime(audioEnabled ? masterVol * 0.55 : 0, audioCtx.currentTime);
+        }
       });
       document.getElementById("btn-play-fanfare").addEventListener("click", () => {
         [48, 55, 62, 64, 67, 71, 78].forEach((m, i) => playRhodesNote(midiToHz(m), i * 0.045, 1.4, 0.52, 0.22));
