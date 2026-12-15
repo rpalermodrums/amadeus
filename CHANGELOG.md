@@ -1,0 +1,14 @@
+# Changelog
+
+All notable changes to **Amadeus** are documented in this file.
+
+## 1.0.0
+
+General Availability release (`v1.0.0`) of **Amadeus** (`MIT OR Apache-2.0`): a `#![forbid(unsafe_code)]` Rust, WebAssembly, Python, and DAW MIDI-FX foundation for exact algebraic music theory, xenharmonics, corpus analysis, and polyphonic notation I/O.
+
+### Highlights
+
+- **Algebraic Pitch, Time & Solvers (`amadeus-core`):** 4-byte `SL₂(ℤ)` `(fifths, octaves)` spelled pitch vectors, exact `i128` rational metric timelines, Meredith `PS13s1` pitch spelling, 24-state Viterbi modulating key tracking, all 224 Allen Forte set classes & 12-tone matrices, Fux first-through-fifth (florid) species counterpoint verification, polynomial Viterbi figured-bass realization, Neo-Riemannian `P`/`L`/`R` Tonnetz pathfinding, Chew 3D Spiral Array, Voice-Leading Spaces (`VoSA`), and GTTM / Schenkerian time-span reduction.
+- **Xenharmonics & Live Tuning (`amadeus-xenharmonic`):** General `5..128`-EDO lattices, Erv Wilson Moment of Symmetry (`MOS`) scales, Combination Product Sets (`CPS`), 5-limit & 7-limit Just Intonation, historical temperaments, Scala `.scl`/`.kbm` support, and live ODDSound `MTS-ESP` Master IPC broadcasting.
+- **Hierarchical Notation DOM & Multi-Format Codecs (`amadeus-score`, `amadeus-io`, `amadeus-corpus`):** Lossless cross-barline `Score` v2 DOM, pure-Rust WASM-safe codecs for SMF MIDI 1.0, Native MIDI 2.0 UMP (`.midi2`), Microtonal MPE (`±0.35` cents), MusicXML 4.0, MEI 5.0, ABC 2.1, Humdrum `**kern`, DCML RomanText (`.rntxt`), LilyPond, `< 64 B` WebRTC `JamWirePacket`, and a built-in 32-work four-century corpus (`1550–1975`).
+- **Synthesis, Transcription, SDKs, MCP & Native DAW Plugins (`amadeus-audio`, `amadeus-worklet`, `amadeus-ml`, `amadeus-mcp`, `amadeus-py`, `amadeus-wasm`, `amadeus-plug`):** Zero-asset polyphonic studio synthesizer, `49.8 KB` 6-bus 32-voice WASM `AudioWorklet`, weight-free CQT + Klapuri overtone-peeling WAV-to-Score transcriber, 10-tool stdio/WASM JSON-RPC 2.0 MCP server, PyO3 `abi3-py311` wheel (`amadeus-music`), TypeScript/WASM SDK (`@rpalermodrums/amadeus`), and 60 fps `nih-plug` CLAP & VST3 MIDI-FX plugins across macOS Universal, Linux, and Windows.
