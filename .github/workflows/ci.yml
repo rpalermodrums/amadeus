@@ -39,7 +39,7 @@ jobs:
         with:
           node-version: "22"
       - name: Build amadeus-wasm (web target)
-        run: wasm-pack build crates/amadeus-wasm --target web --out-dir packages/amadeus-ts/pkg
+        run: wasm-pack build crates/amadeus-wasm --target web --out-dir ../../packages/amadeus-ts/pkg
       - name: Install TypeScript devDependencies & type-check
         working-directory: packages/amadeus-ts
         run: |

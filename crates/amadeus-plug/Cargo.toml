@@ -1,0 +1,13 @@
+[package]
+name = "amadeus-plug"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Native CLAP & VST3 MIDI-FX harmonizer, Neo-Riemannian Tonnetz, and microtonal MPE processor powered by amadeus-core"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+amadeus-core = { path = "../amadeus-core" }
+nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git" }

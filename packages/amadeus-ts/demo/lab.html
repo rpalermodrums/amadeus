@@ -105,6 +105,10 @@
     .cp-bar .cp-iv { color: var(--mint); font-weight: 700; margin: 2px 0; }
     .cp-bar .cp-cf { color: var(--gold); font-weight: 750; }
     .cp-bar .cp-mo { color: var(--muted); font-size: 0.68rem; margin-top: 2px; }
+    .score-svg-box {
+      background: #0d111b; border: 1px solid var(--border); border-radius: 10px;
+      padding: 8px 10px; overflow-x: auto;
+    }
 
     /* Tuning Matrix */
     .tuning-list { display: flex; flex-direction: column; gap: 7px; }
@@ -112,6 +116,7 @@
       display: grid; grid-template-columns: 185px 1fr auto; gap: 10px; align-items: center;
       background: var(--soft); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px;
     }
+    .tuning-actions { display: flex; gap: 6px; flex-wrap: wrap; }
     @media (max-width: 720px) { .tuning-row { grid-template-columns: 1fr; } }
     .cents-pills { display: flex; flex-wrap: wrap; gap: 5px; }
     .c-pill {
@@ -125,6 +130,7 @@
     <div class="brand">
       <h1>amadeus · Lab</h1>
       <span class="pill mint" id="wasmStatus">Loading WASM…</span>
+      <span class="pill sky" id="workletStatus">Loading AudioWorklet…</span>
     </div>
     <nav>
       <a href="./index.html">amadeus Studio</a>
@@ -157,35 +163,42 @@
         <div class="chain" id="tonChain"></div>
       </section>
 
-      <!-- LAB 2: Fux 1st & 2nd Species Counterpoint Solver -->
+      <!-- LAB 2: Fux 1st, 2nd & 4th Species Counterpoint Solver + Engraved Score -->
       <section class="card">
         <div class="row" style="justify-content:space-between">
           <h2>🎼 Fux Species Counterpoint Solver (Exact DP)</h2>
           <span class="pill mint" id="cpAuditPill">0 parallel 5ths/8ves</span>
         </div>
-        <p class="sub">Generates mathematically valid 1st (1:1) or 2nd (2:1 passing-tone) species counterpoint above or below any cantus firmus — enforcing Fux consonances, contrary motion, and cadential closure.</p>
+        <p class="sub">Generates mathematically valid 1st (1:1), 2nd (2:1 passing), or 4th (syncopated suspensions) species counterpoint above or below any cantus firmus — with live engraved 2-voice grand staff &amp; <code>amadeus-score</code> MusicXML export.</p>
         <div class="row">
-          <select id="cpPresetSel" style="flex:1; min-width:180px"></select>
+          <select id="cpPresetSel" style="flex:1; min-width:170px"></select>
           <select id="cpSpeciesSel">
             <option value="first">1st Species (1:1)</option>
             <option value="second" selected>2nd Species (2:1 Passing)</option>
+            <option value="fourth">4th Species (Suspensions)</option>
           </select>
           <select id="cpPosSel">
             <option value="above" selected>Above CF</option>
             <option value="below">Below CF</option>
           </select>
           <button id="cpSolvePlayBtn" class="btn-primary">▶ Solve &amp; Hear</button>
+          <button id="cpMusicXmlBtn" class="btn-gold">↓ MusicXML</button>
         </div>
         <div class="sub" id="cpSummary">Ready</div>
+        <div class="score-svg-box" id="cpScoreSvg"></div>
         <div class="cp-strip" id="cpStrip"></div>
       </section>
     </div>
 
-    <!-- LAB 3: 6-System Microtonal & Historic Tuning Ear Comparator -->
+    <!-- LAB 3: 9-System Microtonal & Historic Tuning Ear Comparator + Live Rust/WASM AudioWorklet -->
     <section class="card">
       <div class="row" style="justify-content:space-between">
-        <h2>🎛️ Microtonal &amp; Historic Tuning Ear Lab (Hear Pure 5:4 Thirds &amp; Enharmonic Diesis!)</h2>
+        <h2>🎛️ Microtonal &amp; Historic Tuning Ear Lab (Pure 5:4 Thirds, Baroque Well-Temperaments &amp; Enharmonic Diesis)</h2>
         <div class="row">
+          <select id="workletPatchSel" title="Rust/WASM AudioWorklet Synth Patch">
+            <option value="0" selected>🎹 Rhodes FM EP (Worklet)</option>
+            <option value="1">🎹 Warm Piano (Worklet)</option>
+          </select>
           <select id="tunePresetSel">
             <option value="C4,E4,G4,C5|C4">C Major Triad (Hear beating vs. pure 5:4!)</option>
             <option value="C4,E4,G4,B4|C4">C Major 7th (Just vs. Meantone vs. 31-EDO)</option>
@@ -193,9 +206,10 @@
             <option value="A3,E4,A4,C#5|A3">A Major Open Fifth + Third</option>
           </select>
           <button id="tuneRefreshBtn">Compare</button>
+          <button id="workletTestBtn" class="btn-gold">⚡ Test Live Worklet</button>
         </div>
       </div>
-      <p class="sub"><code>amadeus-core</code> decouples exact spelled pitch from acoustic frequency — click <strong>▶ Hear</strong> on any row to compare 12-TET, 5-Limit Just Intonation, Pythagorean, Quarter-Comma Meantone, 19-EDO, and 31-EDO on the exact same notes!</p>
+      <p class="sub"><code>amadeus-core</code> decouples exact spelled pitch from acoustic frequency — click <strong>▶ Hear</strong> (offline PCM) or <strong>⚡ Live</strong> (real-time Rust/WASM <code>AudioWorklet</code> <code>note_on_hz</code>) on any row across 12-TET, 5-Limit JI, Pythagorean, Meantone, Werckmeister III, Vallotti, Kirnberger III, 19-EDO, and 31-EDO!</p>
       <div class="tuning-list" id="tuningList"></div>
     </section>
 
@@ -219,6 +233,7 @@
       applyNeoRiemannian,
       cantusFirmi,
       compareTunings,
+      counterpointToMusicXml,
       renderProgressionSf2Pcm,
       renderTunedPitchesPcm,
       renderVoiceLedPcm,
@@ -226,7 +241,97 @@
     } from "../pkg/amadeus_wasm.js";
 
     await init();
-    document.getElementById("wasmStatus").textContent = "✓ amadeus-wasm (with SF2) Ready";
+    document.getElementById("wasmStatus").textContent = "✓ amadeus-wasm (with SF2 & Score) Ready";
+
+    // -------------------------------------------------------------------------
+    // Real-Time Rust/WASM AudioWorklet Synth (Zero-COOP/COEP MessagePort Boot)
+    // -------------------------------------------------------------------------
+    const workletStatus = document.getElementById("workletStatus");
+    const workletPatchSel = document.getElementById("workletPatchSel");
+    let workletBytes = null;
+    let workletCtx = null;
+    let workletNode = null;
+    let workletReadyPromise = null;
+    let activeTimers = [];
+
+    try {
+      const resp = await fetch("../pkg/amadeus_worklet.wasm");
+      if (resp.ok) {
+        workletBytes = await resp.arrayBuffer();
+        // Verify module compiles cleanly on load with zero errors
+        await WebAssembly.compile(workletBytes);
+        workletStatus.textContent = `✓ Rust/WASM AudioWorklet Ready (${(workletBytes.byteLength / 1024).toFixed(0)} KB)`;
+      } else {
+        workletStatus.textContent = "AudioWorklet WASM unavailable";
+      }
+    } catch (err) {
+      workletStatus.textContent = `AudioWorklet load warning`;
+    }
+
+    async function ensureWorklet() {
+      if (workletReadyPromise) {
+        await workletReadyPromise;
+        if (workletCtx && workletCtx.state === "suspended") await workletCtx.resume();
+        return workletNode;
+      }
+      if (!workletBytes || !window.AudioWorkletNode) return null;
+      workletReadyPromise = (async () => {
+        workletCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (workletCtx.state === "suspended") await workletCtx.resume();
+        await workletCtx.audioWorklet.addModule("./amadeus-worklet-processor.js");
+        const node = new AudioWorkletNode(workletCtx, "amadeus-synth-processor", {
+          numberOfInputs: 0,
+          numberOfOutputs: 1,
+          outputChannelCount: [2],
+        });
+        node.connect(workletCtx.destination);
+        await new Promise((resolve, reject) => {
+          node.port.onmessage = (ev) => {
+            if (ev.data && ev.data.type === "ready") resolve();
+            else if (ev.data && ev.data.type === "error") reject(new Error(ev.data.message));
+          };
+          const copy = workletBytes.slice(0);
+          node.port.postMessage({ type: "wasm", bytes: copy }, [copy]);
+        });
+        node.port.postMessage({ type: "patch", patch_id: Number(workletPatchSel.value || 0) });
+        workletNode = node;
+        workletStatus.textContent = "⚡ Rust/WASM AudioWorklet Live";
+        workletStatus.className = "pill mint";
+      })();
+      await workletReadyPromise;
+      return workletNode;
+    }
+
+    workletPatchSel.onchange = () => {
+      if (workletNode) {
+        workletNode.port.postMessage({ type: "patch", patch_id: Number(workletPatchSel.value || 0) });
+      }
+    };
+
+    async function playMicrotonalWorklet(notesHz) {
+      const node = await ensureWorklet();
+      if (!node) return;
+      for (const id of activeTimers) clearTimeout(id);
+      activeTimers = [];
+      node.port.postMessage({ type: "panic" });
+      node.port.postMessage({ type: "patch", patch_id: Number(workletPatchSel.value || 0) });
+      // Arpeggiate then sustain pure chord via note_on_hz!
+      notesHz.forEach((hz, i) => {
+        const tag = 100 + i;
+        activeTimers.push(setTimeout(() => {
+          node.port.postMessage({ type: "note_on_hz", tag, freq_hz: hz, velocity: 0.78 });
+        }, i * 190));
+        activeTimers.push(setTimeout(() => {
+          node.port.postMessage({ type: "note_off", tag });
+        }, i * 190 + 1700));
+      });
+    }
+
+    document.getElementById("workletTestBtn").onclick = () => {
+      // Pure 5-Limit Just Intonation Cmaj9 chord in real-time Rust/WASM AudioWorklet!
+      const c4 = 261.6256;
+      playMicrotonalWorklet([c4, c4 * 1.25, c4 * 1.5, c4 * 1.875, c4 * 2.25]);
+    };
 
     let audioCtx = null;
     let activeSrc = null;
@@ -339,7 +444,7 @@
     drawInteractiveTonnetz();
 
     // -------------------------------------------------------------------------
-    // LAB 2: Fux Species Counterpoint Solver
+    // LAB 2: Fux Species Counterpoint Solver + Engraved 2-Voice Grand Staff
     // -------------------------------------------------------------------------
     const presets = cantusFirmi();
     const cpPresetSel = document.getElementById("cpPresetSel");
@@ -347,6 +452,7 @@
     const cpPosSel = document.getElementById("cpPosSel");
     const cpSummary = document.getElementById("cpSummary");
     const cpAuditPill = document.getElementById("cpAuditPill");
+    const cpScoreSvg = document.getElementById("cpScoreSvg");
     const cpStrip = document.getElementById("cpStrip");
 
     presets.forEach((p, i) => {
@@ -356,30 +462,151 @@
       cpPresetSel.appendChild(opt);
     });
 
+    const STEP_IDX = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
+    function parseSpelledPitch(str) {
+      const m = /^([A-G])(#{1,2}|b{1,2})?(-?\d+)$/.exec(str.trim());
+      if (!m) return { dia: 28, acc: "" };
+      const dia = Number(m[3]) * 7 + STEP_IDX[m[1]];
+      const acc = (m[2] || "").replace(/#/g, "♯").replace(/b/g, "♭");
+      return { dia, acc };
+    }
+
+    function renderCounterpointGrandStaff(sol) {
+      const bars = sol.steps.length;
+      const barW = 54;
+      const leftPad = 56;
+      const W = Math.max(480, leftPad + bars * barW + 22);
+      const H = 166;
+      // Treble staff lines: E4(30), G4(32), B4(34), D5(36), F5(38) at y = 66, 58, 50, 42, 34 (step=4px)
+      // Bass staff lines: G2(18), B2(20), D3(22), F3(24), A3(26) at y = 136, 128, 120, 112, 104 (step=4px)
+      const trebleY = (dia) => 66 - (dia - 30) * 4;
+      const bassY = (dia) => 136 - (dia - 18) * 4;
+
+      let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="display:block">`;
+      // Staff lines & brace
+      svg += `<line x1="16" y1="34" x2="16" y2="136" stroke="#64748b" stroke-width="2"/>`;
+      for (let i = 0; i < 5; i++) {
+        const yt = 34 + i * 8;
+        const yb = 104 + i * 8;
+        svg += `<line x1="16" y1="${yt}" x2="${W - 12}" y2="${yt}" stroke="#334155" stroke-width="1"/>`;
+        svg += `<line x1="16" y1="${yb}" x2="${W - 12}" y2="${yb}" stroke="#334155" stroke-width="1"/>`;
+      }
+      svg += `<text x="22" y="64" font-size="34" fill="#38bdf8" font-family="serif">𝄞</text>`;
+      svg += `<text x="22" y="130" font-size="28" fill="#f59e0b" font-family="serif">𝄢</text>`;
+
+      const drawNote = (x, pitchStr, isTreble, color, isHalf, stemUp) => {
+        const { dia, acc } = parseSpelledPitch(pitchStr);
+        const y = isTreble ? trebleY(dia) : bassY(dia);
+        const minLine = isTreble ? 30 : 18;
+        const maxLine = isTreble ? 38 : 26;
+        // Ledger lines
+        for (let d = minLine - 2; d >= dia; d -= 2) {
+          const ly = isTreble ? trebleY(d) : bassY(d);
+          svg += `<line x1="${x - 8}" y1="${ly}" x2="${x + 8}" y2="${ly}" stroke="#64748b" stroke-width="1.2"/>`;
+        }
+        for (let d = maxLine + 2; d <= dia; d += 2) {
+          const ly = isTreble ? trebleY(d) : bassY(d);
+          svg += `<line x1="${x - 8}" y1="${ly}" x2="${x + 8}" y2="${ly}" stroke="#64748b" stroke-width="1.2"/>`;
+        }
+        if (acc) {
+          svg += `<text x="${x - 13}" y="${y + 4}" font-size="11" font-weight="700" fill="${color}">${acc}</text>`;
+        }
+        svg += `<ellipse cx="${x}" cy="${y}" rx="5.2" ry="3.7" fill="#0d111b" stroke="${color}" stroke-width="1.9"/>`;
+        if (isHalf) {
+          const sx = stemUp ? x + 4.8 : x - 4.8;
+          const sy2 = stemUp ? y - 22 : y + 22;
+          svg += `<line x1="${sx}" y1="${y}" x2="${sx}" y2="${sy2}" stroke="${color}" stroke-width="1.5"/>`;
+        }
+        return { x, y };
+      };
+
+      const cpAbove = sol.position === "Above";
+      let prevWeakPt = null;
+      let prevWeakStr = null;
+
+      sol.steps.forEach((st, idx) => {
+        const bx = leftPad + idx * barW;
+        if (idx > 0) {
+          svg += `<line x1="${bx - 6}" y1="34" x2="${bx - 6}" y2="136" stroke="#273049" stroke-width="1"/>`;
+        }
+        svg += `<text x="${bx + 18}" y="16" text-anchor="middle" font-size="9" fill="#64748b">${idx + 1}</text>`;
+        // Cantus Firmus (gold, whole note)
+        const cfUseTreble = parseSpelledPitch(st.cantus).dia >= 28;
+        drawNote(bx + 16, st.cantus, cfUseTreble, "#f59e0b", false, false);
+
+        // Counterpoint (sky blue, whole or 2 half notes)
+        if (st.counterpoint.length === 2) {
+          const cp1 = st.counterpoint[0];
+          const cp2 = st.counterpoint[1];
+          const tr1 = parseSpelledPitch(cp1).dia >= 28;
+          const tr2 = parseSpelledPitch(cp2).dia >= 28;
+          const pt1 = drawNote(bx + 14, cp1, tr1, "#38bdf8", true, cpAbove);
+          const pt2 = drawNote(bx + 36, cp2, tr2, "#38bdf8", true, cpAbove);
+          // Draw tie arc across barline for 4th-species suspensions!
+          if (sol.species === "Fourth" && prevWeakPt && prevWeakStr === cp1) {
+            const mx = (prevWeakPt.x + pt1.x) / 2;
+            const cy = pt1.y - 10;
+            svg += `<path d="M ${prevWeakPt.x + 4} ${prevWeakPt.y - 3} Q ${mx} ${cy} ${pt1.x - 4} ${pt1.y - 3}" fill="none" stroke="#34d399" stroke-width="1.6"/>`;
+          }
+          prevWeakPt = pt2;
+          prevWeakStr = cp2;
+        } else if (st.counterpoint.length === 1) {
+          const cp1 = st.counterpoint[0];
+          const tr1 = parseSpelledPitch(cp1).dia >= 28;
+          drawNote(bx + 16, cp1, tr1, "#38bdf8", false, cpAbove);
+          prevWeakPt = null;
+          prevWeakStr = null;
+        }
+      });
+
+      // Final double barline
+      svg += `<line x1="${W - 16}" y1="34" x2="${W - 16}" y2="136" stroke="#93a0bd" stroke-width="1.2"/>`;
+      svg += `<line x1="${W - 12}" y1="34" x2="${W - 12}" y2="136" stroke="#eef2f9" stroke-width="2.6"/>`;
+      svg += `<text x="58" y="158" font-size="10" fill="#38bdf8" font-weight="700">● Counterpoint</text>`;
+      svg += `<text x="152" y="158" font-size="10" fill="#f59e0b" font-weight="700">● Cantus Firmus</text>`;
+      if (sol.species === "Fourth") {
+        svg += `<text x="260" y="158" font-size="10" fill="#34d399" font-weight="700">⌒ Syncopated Tie</text>`;
+      }
+      svg += `</svg>`;
+      cpScoreSvg.innerHTML = svg;
+    }
+
     function runCounterpoint(doPlay) {
       const p = presets[Number(cpPresetSel.value || 0)];
       const res = solveCounterpoint(p.notes, p.key, cpSpeciesSel.value, cpPosSel.value, 104, true);
       const sol = res.solution;
       cpSummary.textContent = sol.rule_summary;
       cpAuditPill.textContent = `${sol.parallel_5ths_8ves} parallel 5ths/8ves · ${sol.contrary_count} contrary`;
+      renderCounterpointGrandStaff(sol);
       cpStrip.innerHTML = sol.steps.map(st => `
         <div class="cp-bar" title="${st.weak_beat_role || ""}">
           <div class="cp-top">${st.counterpoint.join(" · ")}</div>
           <div class="cp-iv">${st.harmonic_intervals.join(" / ")}</div>
           <div class="cp-cf">${st.cantus}</div>
-          <div class="cp-mo">${st.motion_from_prev}</div>
+          <div class="cp-mo">${st.weak_beat_role ? st.weak_beat_role.replace("Suspension ", "Susp ") : st.motion_from_prev}</div>
         </div>
       `).join("");
       if (doPlay) playPcm(res.pcm, res.sampleRate || 32000);
     }
     document.getElementById("cpSolvePlayBtn").onclick = () => runCounterpoint(true);
+    document.getElementById("cpMusicXmlBtn").onclick = () => {
+      const p = presets[Number(cpPresetSel.value || 0)];
+      const xml = counterpointToMusicXml(p.notes, p.key, cpSpeciesSel.value, cpPosSel.value, p.title);
+      const blob = new Blob([xml], { type: "application/vnd.recordare.musicxml+xml" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `amadeus-counterpoint-${cpSpeciesSel.value}.musicxml`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
     cpPresetSel.onchange = () => runCounterpoint(false);
     cpSpeciesSel.onchange = () => runCounterpoint(false);
     cpPosSel.onchange = () => runCounterpoint(false);
     runCounterpoint(false);
 
     // -------------------------------------------------------------------------
-    // LAB 3: 6-System Microtonal & Historic Tuning Ear Comparator
+    // LAB 3: 9-System Microtonal & Historic Tuning Ear Comparator + Live Worklet
     // -------------------------------------------------------------------------
     const tunePresetSel = document.getElementById("tunePresetSel");
     const tuningList = document.getElementById("tuningList");
@@ -403,11 +630,17 @@
               return `<span class="c-pill"><strong>${n.pitch}</strong> ${n.hz.toFixed(1)}Hz <span style="color:${col}">(${sign}${n.cents_vs_12tet.toFixed(1)}¢)</span></span>`;
             }).join("")}
           </div>
-          <button class="btn-primary">▶ Hear</button>
+          <div class="tuning-actions">
+            <button class="btn-primary" data-act="pcm">▶ Hear</button>
+            <button class="btn-gold" data-act="worklet" title="Real-time Rust/WASM AudioWorklet note_on_hz">⚡ Live</button>
+          </div>
         `;
-        div.querySelector("button").onclick = () => {
+        div.querySelector('[data-act="pcm"]').onclick = () => {
           const pcm = renderTunedPitchesPcm(notes, row.id, tonic, 96, true);
           playPcm(pcm, 44100);
+        };
+        div.querySelector('[data-act="worklet"]').onclick = () => {
+          playMicrotonalWorklet(row.notes.map(n => n.hz));
         };
         tuningList.appendChild(div);
       }

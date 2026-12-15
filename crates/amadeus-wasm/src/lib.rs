@@ -20,7 +20,7 @@ use amadeus_io::{
     decode_romantext, encode_lilypond, encode_midi_bytes, encode_mpe_midi_bytes, encode_musicxml,
     encode_musicxml_score, encode_romantext, encode_wav_bytes, MidiOptions, MpeOptions, NoteEvent,
 };
-use amadeus_score::Score;
+use amadeus_score::{Score, ScoreNote};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -875,6 +875,97 @@ pub fn score_json_to_musicxml_js(score_val: JsValue) -> Result<String, JsValue> 
 pub fn kern_to_score_json_js(text: &str) -> Result<JsValue, JsValue> {
     let score = decode_kern_score(text).map_err(to_js_err)?;
     serde_wasm_bindgen::to_value(&score).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "counterpointToMusicXml")]
+pub fn counterpoint_to_musicxml_js(
+    cantus_notes: Vec<String>,
+    key_str: &str,
+    species: &str,
+    position: &str,
+    title: &str,
+) -> Result<String, JsValue> {
+    let cf: Vec<Pitch> = cantus_notes
+        .iter()
+        .map(|s| s.parse::<Pitch>())
+        .collect::<Result<_, _>>()
+        .map_err(to_js_err)?;
+    let key: Key = key_str.parse().map_err(to_js_err)?;
+    let sp = if species.eq_ignore_ascii_case("fourth") || species == "4" {
+        SpeciesKind::Fourth
+    } else if species.eq_ignore_ascii_case("second") || species == "2" {
+        SpeciesKind::Second
+    } else {
+        SpeciesKind::First
+    };
+    let pos = if position.eq_ignore_ascii_case("below") {
+        CounterpointPosition::Below
+    } else {
+        CounterpointPosition::Above
+    };
+    let sol = solve_species_counterpoint(&cf, &key, sp, pos).map_err(to_js_err)?;
+
+    let mut evs: Vec<TimedEvent<ScoreNote>> = Vec::new();
+    for (idx, step) in sol.steps.iter().enumerate() {
+        let onset = Rational::from_int((idx as i64) * 4);
+        let cf_p: Pitch = step.cantus.parse().map_err(to_js_err)?;
+        evs.push(TimedEvent::new(
+            onset,
+            Rational::from_int(4),
+            ScoreNote::new(cf_p, 84).with_part("P2").with_voice("1"),
+        ));
+        if step.counterpoint.len() == 2 {
+            let p1: Pitch = step.counterpoint[0].parse().map_err(to_js_err)?;
+            let p2: Pitch = step.counterpoint[1].parse().map_err(to_js_err)?;
+            let tied_from_prev = sp == SpeciesKind::Fourth
+                && idx > 0
+                && sol.steps[idx - 1].counterpoint.last().map(String::as_str)
+                    == Some(step.counterpoint[0].as_str());
+            if tied_from_prev {
+                // Extend previous weak-beat note across the barline so Score::from_timeline emits exact Start/Stop ties!
+                if let Some(prev_ev) = evs.iter_mut().rev().find(|e| e.value.part_id == "P1") {
+                    prev_ev.duration = prev_ev.duration + Rational::from_int(2);
+                }
+            } else {
+                evs.push(TimedEvent::new(
+                    onset,
+                    Rational::from_int(2),
+                    ScoreNote::new(p1, 94).with_part("P1").with_voice("1"),
+                ));
+            }
+            evs.push(TimedEvent::new(
+                onset + Rational::from_int(2),
+                Rational::from_int(2),
+                ScoreNote::new(p2, 90).with_part("P1").with_voice("1"),
+            ));
+        } else if let Some(p1_s) = step.counterpoint.first() {
+            let p1: Pitch = p1_s.parse().map_err(to_js_err)?;
+            evs.push(TimedEvent::new(
+                onset,
+                Rational::from_int(4),
+                ScoreNote::new(p1, 94).with_part("P1").with_voice("1"),
+            ));
+        }
+    }
+
+    let mut score = Score::from_timeline(
+        if title.trim().is_empty() {
+            format!("Fux Counterpoint ({key})")
+        } else {
+            title.to_string()
+        },
+        &Timeline::from_events(evs),
+        Meter::COMMON,
+        key.signature_fifths(),
+        104.0,
+    );
+    if let Some(p1) = score.parts.get_mut(0) {
+        p1.name = "Counterpoint".to_string();
+    }
+    if let Some(p2) = score.parts.get_mut(1) {
+        p2.name = "Cantus Firmus".to_string();
+    }
+    Ok(encode_musicxml_score(&score))
 }
 
 #[wasm_bindgen(js_name = "parseRomanWithDialect")]

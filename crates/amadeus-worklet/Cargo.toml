@@ -1,0 +1,18 @@
+[package]
+name = "amadeus-worklet"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Zero-allocation C-ABI Rust->WASM real-time polyphonic AudioWorklet synth (Rhodes EP + Warm Piano + Microtonal Hz)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
