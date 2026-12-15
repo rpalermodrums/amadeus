@@ -7,7 +7,7 @@ PLUG_DIR="${ROOT_DIR}/crates/amadeus-plug"
 OUT_DIR="${ROOT_DIR}/dist/plugins"
 PLUGIN_NAME="Amadeus Theory MIDI-FX"
 BUNDLE_ID="dev.amadeus-music.amadeus-plug"
-VERSION="0.2.0"
+VERSION="0.3.0"
 
 echo "==> Building amadeus-plug (--release)..."
 cargo build --manifest-path "${PLUG_DIR}/Cargo.toml" --release

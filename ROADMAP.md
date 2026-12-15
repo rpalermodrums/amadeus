@@ -26,6 +26,11 @@
 - [x] MIDI Tuning Standard (MTS) Bulk Tuning Dump / Single-Note Retune / MTS-ESP 128-note Hz tables (`mts.rs`, `.syx` download in `lab.html`, live plugin export in `amadeus-plug`) + OSC 1.0 binary encoder/decoder (`osc.rs`)
 - [x] Lockstep `v0.2.0` release metadata across all crates/packages, `rayon` parallel `analyze_corpus_batch` in `amadeus-py`, and `scripts/bundle-plugins.sh` CLAP/VST3 packager
 
+## Horizon 3 (`v0.3.0`) — Xenharmonic Theory & Native MIDI 2.0 UMP
+- [x] Optional `crates/amadeus-xenharmonic` crate (`u128` `EdoSet` for `5..=128`-EDO, Erv Wilson MOS with bright-to-dark modes & 12/19/22/31/53-EDO presets, Wilson CPS Hexany/Eikosany with polytope edges, rank-2 Regular Temperaments with exact comma-vanishing checks)
+- [x] Native MIDI 2.0 UMP & Clip File (`SMF2CLIP` / `.midi2`) engine (`crates/amadeus-io/src/midi2.rs`, Pitch 7.25 `~0.000003¢` + Attribute `0x03` Pitch 7.9 + 16-bit velocity)
+- [x] Lockstep `v0.3.0` bump across all crates/packages, CLI (`xenharmonic`, `export-midi2`), Python, WASM/TS, `lab.html` Xenharmonic + `.midi2` Explorer, and 11-studio cross-repo navbar linking `geometry.html`
+
 ## Phases 3–5 — `barry` Tandem Engine & Cross-Repo Verification
 - [x] `barry-core` Harmonic & Melodic engines, Viterbi harmonizer, TasteCritic soloist, interactive Jam/Radio studio, `barry-plug` CLAP/VST3, `barry-py`, `barry-wasm` & `packages/barry-ts`
 - [x] Cross-repo lockstep CI (`.github/workflows/ci.yml`) & end-to-end verification

@@ -21,12 +21,16 @@ use amadeus_core::{
     WellTemperament,
 };
 use amadeus_io::{
-    decode_kern as core_decode_kern, decode_midi_spelled as core_decode_midi_spelled,
-    decode_musicxml as core_decode_musicxml, decode_musicxml_score,
-    decode_romantext as core_decode_romantext, encode_lilypond, encode_midi_bytes, encode_musicxml,
-    encode_musicxml_score, encode_wav_bytes, MidiOptions, MtsTuningTable,
+    decode_kern as core_decode_kern, decode_midi2_clip_bytes,
+    decode_midi_spelled as core_decode_midi_spelled, decode_musicxml as core_decode_musicxml,
+    decode_musicxml_score, decode_romantext as core_decode_romantext, encode_lilypond,
+    encode_midi2_hz_clip_bytes, encode_midi_bytes, encode_musicxml, encode_musicxml_score,
+    encode_wav_bytes, Midi2Options, MidiOptions, MtsTuningTable,
 };
 use amadeus_score::Score;
+use amadeus_xenharmonic::{
+    generate_cps as core_generate_cps, generate_mos as core_generate_mos, RegularTemperament,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -1068,6 +1072,98 @@ fn analyze_single_corpus_item(idx: usize, fmt: &str, payload: &str) -> CorpusIte
     }
 }
 
+type MosSummaryTuple = (u8, u8, u8, bool, String, String, Vec<u8>, Vec<f64>);
+type CpsPitchTuple = (Vec<u32>, u64, u64, f64, String);
+type CpsSummaryTuple = (String, Vec<CpsPitchTuple>, usize);
+type Midi2NoteTuple = (f64, f64, u8, f64, u16, u8);
+type DecodedMidi2Tuple = (u16, f64, Vec<Midi2NoteTuple>);
+
+#[pyfunction]
+pub fn generate_mos(edo: u8, generator_steps: u8, size: u8) -> PyResult<MosSummaryTuple> {
+    let mos = core_generate_mos(edo, generator_steps, size).map_err(to_py_err)?;
+    Ok((
+        mos.edo,
+        mos.generator_steps,
+        mos.size,
+        mos.is_mos,
+        mos.signature,
+        mos.ls_pattern,
+        mos.edo_set.steps(),
+        mos.cents,
+    ))
+}
+
+#[pyfunction]
+pub fn generate_cps(factors: Vec<u32>, choose_k: usize) -> PyResult<CpsSummaryTuple> {
+    let cps = core_generate_cps(&factors, choose_k).map_err(to_py_err)?;
+    let pitches = cps
+        .pitches
+        .into_iter()
+        .map(|p| (p.factors, p.num, p.den, p.cents, p.label))
+        .collect();
+    Ok((cps.name, pitches, cps.edges.len()))
+}
+
+#[pyfunction]
+pub fn check_regular_temperament_comma(temperament_id: &str, prime_exponents: Vec<i32>) -> bool {
+    let temp = match temperament_id.trim().to_ascii_lowercase().as_str() {
+        "porcupine" => RegularTemperament::porcupine(),
+        "miracle" => RegularTemperament::miracle(),
+        "blackwood" => RegularTemperament::blackwood(),
+        _ => RegularTemperament::meantone(),
+    };
+    temp.vanishes_comma(&prime_exponents)
+}
+
+#[pyfunction]
+#[pyo3(signature = (freqs_hz, beat_dur=1.0, bpm=120.0))]
+pub fn encode_midi2_hz_clip<'py>(
+    py: Python<'py>,
+    freqs_hz: Vec<f64>,
+    beat_dur: f64,
+    bpm: f64,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let dur = if beat_dur.is_finite() && beat_dur > 0.05 {
+        beat_dur
+    } else {
+        1.0
+    };
+    let notes: Vec<(f64, f64, f64, u8, u8)> = freqs_hz
+        .into_iter()
+        .enumerate()
+        .map(|(i, hz)| (i as f64 * dur, dur * 0.92, hz, 96, 0))
+        .collect();
+    let bytes = encode_midi2_hz_clip_bytes(
+        &notes,
+        &Midi2Options {
+            bpm,
+            ..Midi2Options::default()
+        },
+    )
+    .map_err(to_py_err)?;
+    Ok(PyBytes::new(py, &bytes))
+}
+
+#[pyfunction]
+pub fn decode_midi2_clip(bytes: &[u8]) -> PyResult<DecodedMidi2Tuple> {
+    let dec = decode_midi2_clip_bytes(bytes).map_err(to_py_err)?;
+    let notes = dec
+        .notes
+        .into_iter()
+        .map(|n| {
+            (
+                n.onset.to_f64(),
+                n.duration.to_f64(),
+                n.midi_note,
+                n.freq_hz,
+                n.velocity_16,
+                n.channel,
+            )
+        })
+        .collect();
+    Ok((dec.ppq, dec.bpm, notes))
+}
+
 /// Register all `amadeus` classes and functions onto any PyO3 module (reusable by `barry-py`!).
 pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyInterval>()?;
@@ -1102,6 +1198,11 @@ pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(separate_voices_vosa, m)?)?;
     m.add_function(wrap_pyfunction!(export_mts_sysex, m)?)?;
     m.add_function(wrap_pyfunction!(analyze_corpus_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(generate_mos, m)?)?;
+    m.add_function(wrap_pyfunction!(generate_cps, m)?)?;
+    m.add_function(wrap_pyfunction!(check_regular_temperament_comma, m)?)?;
+    m.add_function(wrap_pyfunction!(encode_midi2_hz_clip, m)?)?;
+    m.add_function(wrap_pyfunction!(decode_midi2_clip, m)?)?;
     Ok(())
 }
 

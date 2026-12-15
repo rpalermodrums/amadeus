@@ -6,6 +6,7 @@
 pub mod kern;
 pub mod lilypond;
 pub mod midi;
+pub mod midi2;
 pub mod mts;
 pub mod musicxml;
 pub mod osc;
@@ -35,6 +36,12 @@ pub use lilypond::{encode_lilypond, pitch_to_lilypond};
 pub use midi::{
     apply_swing_qn, decode_midi_bytes, decode_midi_pitched, decode_midi_spelled, encode_midi_bytes,
     encode_mpe_midi_bytes, MidiOptions, MpeOptions, NoteEvent,
+};
+pub use midi2::{
+    decode_midi2_clip_bytes, encode_midi2_clip_bytes, encode_midi2_hz_clip_bytes,
+    hz_to_pitch_7_25, hz_to_pitch_7_9, pitch_7_25_to_hz, pitch_7_9_to_hz, vel7_to_vel16,
+    DecodedMidi2Clip, Midi2NoteEvent, Midi2Options, UmpMessage, MIDI2_ATTR_PITCH_7_9,
+    SMF2CLIP_MAGIC,
 };
 pub use mts::{
     decode_mts_single_note_retune, encode_mts_single_note_retune, hz_to_mts_3bytes,

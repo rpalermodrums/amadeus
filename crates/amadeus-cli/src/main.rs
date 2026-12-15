@@ -16,7 +16,11 @@ use amadeus_core::{
 };
 use amadeus_io::{
     decode_kern, decode_midi_spelled, decode_musicxml, decode_romantext, encode_lilypond,
-    encode_midi_bytes, encode_musicxml, write_wav_file, MidiOptions, MtsTuningTable, NoteEvent,
+    encode_midi2_clip_bytes, encode_midi_bytes, encode_musicxml, write_wav_file, Midi2Options,
+    MidiOptions, MtsTuningTable, NoteEvent,
+};
+use amadeus_xenharmonic::{
+    builtin_regular_temperaments, generate_cps, generate_mos,
 };
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -299,6 +303,35 @@ enum Command {
         program: u8,
         #[arg(long)]
         out: PathBuf,
+    },
+    /// Inspect xenharmonic MOS scales, Wilson CPS (Hexany/Eikosany), and regular temperaments
+    Xenharmonic {
+        #[arg(long, default_value_t = 31)]
+        edo: u8,
+        #[arg(long, default_value_t = 18)]
+        gen: u8,
+        #[arg(long, default_value_t = 7)]
+        size: u8,
+        /// Optional comma-separated CPS factors (e.g. `1,3,5,7` for Hexany)
+        #[arg(long)]
+        cps: Option<String>,
+        #[arg(long, default_value_t = 2)]
+        choose: usize,
+        #[arg(long)]
+        temperaments: bool,
+    },
+    /// Export a chord progression as a native MIDI 2.0 UMP Clip File (.midi2 / SMF2CLIP)
+    ExportMidi2 {
+        #[arg(long, default_value = "ji5")]
+        tuning: String,
+        #[arg(long, default_value = "C4")]
+        tonic: String,
+        #[arg(long, default_value_t = 120.0)]
+        bpm: f64,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(required = true)]
+        symbols: Vec<String>,
     },
 }
 
@@ -862,6 +895,118 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 table.program,
                 out.display(),
                 table.name
+            );
+        }
+        Command::Xenharmonic {
+            edo,
+            gen,
+            size,
+            cps,
+            choose,
+            temperaments,
+        } => {
+            if temperaments {
+                for t in builtin_regular_temperaments() {
+                    println!(
+                        "{:<26} | period={:.1}¢ | gen={:.2}¢ | commas=[{}] | EDOs={:?}",
+                        t.name,
+                        t.period_cents,
+                        t.generator_cents,
+                        t.vanished_commas.join(", "),
+                        t.supported_edos
+                    );
+                }
+            } else if let Some(cps_str) = cps {
+                let factors: Vec<u32> = cps_str
+                    .split(',')
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| s.trim().parse::<u32>())
+                    .collect::<Result<_, _>>()?;
+                let set = generate_cps(&factors, choose)?;
+                println!(
+                    "{} ({} pitches, {} polytope edges):",
+                    set.name,
+                    set.pitches.len(),
+                    set.edges.len()
+                );
+                for p in &set.pitches {
+                    println!(
+                        "  {:>2}. {:<10} = {:>4}/{:<4} ({:>7.2}¢)",
+                        p.index + 1,
+                        p.label,
+                        p.num,
+                        p.den,
+                        p.cents
+                    );
+                }
+            } else {
+                let mos = generate_mos(edo, gen, size)?;
+                println!(
+                    "{}-EDO MOS (gen={}, size={}) | is_mos={} | sig={} | pattern={} | steps={:?}",
+                    mos.edo,
+                    mos.generator_steps,
+                    mos.size,
+                    mos.is_mos,
+                    mos.signature,
+                    mos.ls_pattern,
+                    mos.edo_set.steps()
+                );
+                for m in &mos.modes {
+                    println!(
+                        "  Mode #{} (deg {}, sum {:>3}): {}  steps={:?}",
+                        m.brightness_rank, m.degree, m.brightness_sum, m.ls_pattern, m.steps
+                    );
+                }
+            }
+        }
+        Command::ExportMidi2 {
+            tuning,
+            tonic,
+            bpm,
+            out,
+            symbols,
+        } => {
+            let chords: Vec<Chord> = symbols
+                .iter()
+                .map(|s| s.parse())
+                .collect::<Result<_, _>>()?;
+            let tl = progression_to_timeline(&chords, 3, Rational::from_int(2));
+            let tonic_p: Pitch = tonic.parse()?;
+            let opts = Midi2Options {
+                bpm,
+                ..Midi2Options::default()
+            };
+            let bytes = match tuning.trim().to_ascii_lowercase().as_str() {
+                "ji5" | "5-limit" => {
+                    encode_midi2_clip_bytes(&tl, &FiveLimitJI::from_tonic(tonic_p, 440.0), &opts)?
+                }
+                "pythagorean" => encode_midi2_clip_bytes(&tl, &Pythagorean::default(), &opts)?,
+                "meantone" => {
+                    encode_midi2_clip_bytes(&tl, &QuarterCommaMeantone::default(), &opts)?
+                }
+                "werckmeister" => encode_midi2_clip_bytes(
+                    &tl,
+                    &WellTemperament::werckmeister_iii(440.0),
+                    &opts,
+                )?,
+                "vallotti" => {
+                    encode_midi2_clip_bytes(&tl, &WellTemperament::vallotti(440.0), &opts)?
+                }
+                "kirnberger" => encode_midi2_clip_bytes(
+                    &tl,
+                    &WellTemperament::kirnberger_iii(440.0),
+                    &opts,
+                )?,
+                "edo19" => encode_midi2_clip_bytes(&tl, &SpelledEdo::edo19(440.0), &opts)?,
+                "edo31" => encode_midi2_clip_bytes(&tl, &SpelledEdo::edo31(440.0), &opts)?,
+                _ => encode_midi2_clip_bytes(&tl, &EqualTemperament::default(), &opts)?,
+            };
+            std::fs::write(&out, &bytes)?;
+            println!(
+                "Wrote MIDI 2.0 UMP Clip ({} bytes, SMF2CLIP, tuning={}): {}",
+                bytes.len(),
+                tuning,
+                out.display()
             );
         }
     }

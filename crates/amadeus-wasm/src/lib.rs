@@ -17,12 +17,17 @@ use amadeus_core::{
     TuningSystem, VoiceLeadConfig, Voicing, VoicingStyle, WellTemperament,
 };
 use amadeus_io::{
-    decode_kern, decode_kern_score, decode_midi_spelled, decode_musicxml, decode_musicxml_score,
-    decode_romantext, encode_lilypond, encode_midi_bytes, encode_mpe_midi_bytes, encode_musicxml,
-    encode_musicxml_score, encode_romantext, encode_wav_bytes, osc_tension_message, MidiOptions,
-    MpeOptions, MtsTuningTable, NoteEvent,
+    decode_kern, decode_kern_score, decode_midi2_clip_bytes, decode_midi_spelled, decode_musicxml,
+    decode_musicxml_score, decode_romantext, encode_lilypond, encode_midi2_clip_bytes,
+    encode_midi2_hz_clip_bytes, encode_midi_bytes, encode_mpe_midi_bytes, encode_musicxml,
+    encode_musicxml_score, encode_romantext, encode_wav_bytes, osc_tension_message, Midi2Options,
+    MidiOptions, MpeOptions, MtsTuningTable, NoteEvent,
 };
 use amadeus_score::{Score, ScoreNote};
+use amadeus_xenharmonic::{
+    builtin_mos_presets, builtin_regular_temperaments, generate_cps, generate_mos, EdoSet,
+    RegularTemperament,
+};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
@@ -1166,4 +1171,194 @@ pub fn encode_osc_tension_js(
     osc_tension_message(tensile_strain, cloud_diameter, cloud_momentum)
         .encode()
         .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "analyzeEdoSet")]
+pub fn analyze_edo_set_js(edo: u8, steps: Vec<u8>, root_hz: f64) -> Result<JsValue, JsValue> {
+    let set = EdoSet::from_steps(edo, &steps).map_err(to_js_err)?;
+    #[derive(Serialize)]
+    struct EdoSetOut {
+        edo: u8,
+        cardinality: u8,
+        steps: Vec<u8>,
+        step_pattern: Vec<u8>,
+        cents: Vec<f64>,
+        freqs_hz: Vec<f64>,
+        interval_vector: Vec<u16>,
+    }
+    let out = EdoSetOut {
+        edo: set.edo,
+        cardinality: set.cardinality(),
+        steps: set.steps(),
+        step_pattern: set.step_pattern(),
+        cents: set.cents(),
+        freqs_hz: set.freqs_hz(root_hz, true),
+        interval_vector: set.interval_vector(),
+    };
+    serde_wasm_bindgen::to_value(&out).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "generateMosScale")]
+pub fn generate_mos_scale_js(
+    edo: u8,
+    generator_steps: u8,
+    size: u8,
+    root_hz: f64,
+) -> Result<JsValue, JsValue> {
+    let mos = generate_mos(edo, generator_steps, size).map_err(to_js_err)?;
+    #[derive(Serialize)]
+    struct MosOut {
+        edo: u8,
+        generator_steps: u8,
+        size: u8,
+        is_mos: bool,
+        large_step: u8,
+        small_step: u8,
+        signature: String,
+        ls_pattern: String,
+        step_pattern: Vec<u8>,
+        steps: Vec<u8>,
+        cents: Vec<f64>,
+        freqs_hz: Vec<f64>,
+        interval_vector: Vec<u16>,
+        modes: Vec<amadeus_xenharmonic::MosMode>,
+    }
+    let freqs_hz = mos.edo_set.freqs_hz(root_hz, true);
+    let steps = mos.edo_set.steps();
+    let out = MosOut {
+        edo: mos.edo,
+        generator_steps: mos.generator_steps,
+        size: mos.size,
+        is_mos: mos.is_mos,
+        large_step: mos.large_step,
+        small_step: mos.small_step,
+        signature: mos.signature,
+        ls_pattern: mos.ls_pattern,
+        step_pattern: mos.step_pattern,
+        steps,
+        cents: mos.cents,
+        freqs_hz,
+        interval_vector: mos.interval_vector,
+        modes: mos.modes,
+    };
+    serde_wasm_bindgen::to_value(&out).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "mosPresets")]
+pub fn mos_presets_js() -> Result<JsValue, JsValue> {
+    serde_wasm_bindgen::to_value(&builtin_mos_presets()).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "generateCpsSet")]
+pub fn generate_cps_set_js(
+    factors: Vec<u32>,
+    choose_k: usize,
+    root_hz: f64,
+) -> Result<JsValue, JsValue> {
+    let cps = generate_cps(&factors, choose_k).map_err(to_js_err)?;
+    let freqs_hz = cps.freqs_hz(root_hz, true);
+    #[derive(Serialize)]
+    struct CpsOut {
+        name: String,
+        factors: Vec<u32>,
+        choose_k: usize,
+        pitches: Vec<amadeus_xenharmonic::CpsPitch>,
+        edges: Vec<amadeus_xenharmonic::CpsEdge>,
+        freqs_hz: Vec<f64>,
+    }
+    let out = CpsOut {
+        name: cps.name,
+        factors: cps.factors,
+        choose_k: cps.choose_k,
+        pitches: cps.pitches,
+        edges: cps.edges,
+        freqs_hz,
+    };
+    serde_wasm_bindgen::to_value(&out).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "regularTemperaments")]
+pub fn regular_temperaments_js() -> Result<JsValue, JsValue> {
+    serde_wasm_bindgen::to_value(&builtin_regular_temperaments()).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "checkCommaVanishes")]
+pub fn check_comma_vanishes_js(temperament_id: &str, exponents: Vec<i32>) -> bool {
+    let temp = match temperament_id.trim().to_ascii_lowercase().as_str() {
+        "porcupine" => RegularTemperament::porcupine(),
+        "miracle" => RegularTemperament::miracle(),
+        "blackwood" => RegularTemperament::blackwood(),
+        _ => RegularTemperament::meantone(),
+    };
+    temp.vanishes_comma(&exponents)
+}
+
+#[wasm_bindgen(js_name = "exportMidi2ClipHz")]
+pub fn export_midi2_clip_hz_js(
+    freqs_hz: Vec<f64>,
+    beat_dur: f64,
+    bpm: f64,
+) -> Result<Vec<u8>, JsValue> {
+    let dur = if beat_dur.is_finite() && beat_dur > 0.05 {
+        beat_dur
+    } else {
+        1.0
+    };
+    let notes: Vec<(f64, f64, f64, u8, u8)> = freqs_hz
+        .into_iter()
+        .enumerate()
+        .map(|(i, hz)| (i as f64 * dur, dur * 0.92, hz, 96, 0))
+        .collect();
+    encode_midi2_hz_clip_bytes(
+        &notes,
+        &Midi2Options {
+            bpm,
+            ..Midi2Options::default()
+        },
+    )
+    .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "exportMidi2Progression")]
+pub fn export_midi2_progression_js(
+    symbols: Vec<String>,
+    tuning_id: &str,
+    tonic_name: &str,
+    bpm: f64,
+) -> Result<Vec<u8>, JsValue> {
+    let chords: Vec<Chord> = symbols
+        .iter()
+        .map(|s| s.parse::<Chord>())
+        .collect::<Result<_, _>>()
+        .map_err(to_js_err)?;
+    let tl = progression_to_timeline(&chords, 3, Rational::from_int(2));
+    let tonic: Pitch = tonic_name.parse().map_err(to_js_err)?;
+    let opts = Midi2Options {
+        bpm,
+        ..Midi2Options::default()
+    };
+    let bytes = match tuning_id.trim().to_ascii_lowercase().as_str() {
+        "ji5" | "5-limit" => {
+            encode_midi2_clip_bytes(&tl, &FiveLimitJI::from_tonic(tonic, 440.0), &opts)
+        }
+        "pythagorean" => encode_midi2_clip_bytes(&tl, &Pythagorean::default(), &opts),
+        "meantone" => encode_midi2_clip_bytes(&tl, &QuarterCommaMeantone::default(), &opts),
+        "werckmeister" => {
+            encode_midi2_clip_bytes(&tl, &WellTemperament::werckmeister_iii(440.0), &opts)
+        }
+        "vallotti" => encode_midi2_clip_bytes(&tl, &WellTemperament::vallotti(440.0), &opts),
+        "kirnberger" => {
+            encode_midi2_clip_bytes(&tl, &WellTemperament::kirnberger_iii(440.0), &opts)
+        }
+        "edo19" => encode_midi2_clip_bytes(&tl, &SpelledEdo::edo19(440.0), &opts),
+        "edo31" => encode_midi2_clip_bytes(&tl, &SpelledEdo::edo31(440.0), &opts),
+        _ => encode_midi2_clip_bytes(&tl, &EqualTemperament::default(), &opts),
+    };
+    bytes.map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "decodeMidi2Clip")]
+pub fn decode_midi2_clip_js(bytes: &[u8]) -> Result<JsValue, JsValue> {
+    let dec = decode_midi2_clip_bytes(bytes).map_err(to_js_err)?;
+    serde_wasm_bindgen::to_value(&dec).map_err(to_js_err)
 }

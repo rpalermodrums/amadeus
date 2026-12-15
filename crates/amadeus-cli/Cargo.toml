@@ -16,5 +16,6 @@ path = "src/main.rs"
 [dependencies]
 amadeus-audio.workspace = true
 amadeus-core.workspace = true
+amadeus-xenharmonic.workspace = true
 amadeus-io.workspace = true
 clap.workspace = true

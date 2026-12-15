@@ -1,0 +1,14 @@
+[package]
+name = "amadeus-xenharmonic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords = ["microtonal", "xenharmonic", "edo", "mos", "music-theory"]
+categories.workspace = true
+description = "Optional pure-Rust xenharmonic theory crate for amadeus: N-EDO sets (5..=128), Erv Wilson MOS & CPS (Hexany/Eikosany), and regular temperaments (WASM-safe)"
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true

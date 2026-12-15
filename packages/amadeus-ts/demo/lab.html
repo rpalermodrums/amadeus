@@ -135,6 +135,7 @@
     <nav>
       <a href="./index.html">amadeus Studio</a>
       <a href="./lab.html" class="active">🔬 Tonnetz · Counterpoint · Microtonal Lab</a>
+      <a href="../../../../barry/packages/barry-ts/demo/geometry.html">🔮 Dual Geometry</a>
       <a href="../../../../barry/packages/barry-ts/demo/dual-lens.html">⚖️ Dual Lens</a>
       <a href="../../../../barry/packages/barry-ts/demo/radio.html">📻 barry Radio</a>
       <a href="../../../../barry/packages/barry-ts/demo/vision.html">🔭 Vision</a>
@@ -260,7 +261,34 @@
       </section>
     </div>
 
-    <!-- LAB 5: Drop-In Browser SoundFont2 (.sf2) Auditioner (Pure Rust rustysynth in WASM) -->
+    <!-- LAB 5: Xenharmonic MOS, Wilson CPS (Hexany/Eikosany) & MIDI 2.0 UMP Explorer -->
+    <section class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2>🌌 Xenharmonic MOS, Wilson CPS &amp; MIDI 2.0 UMP Explorer (<code>amadeus-xenharmonic</code>)</h2>
+        <span class="pill sky" id="xenStatsPill">31-EDO · 5L 2s</span>
+      </div>
+      <p class="sub">Explore Erv Wilson <strong>Moment of Symmetry (MOS)</strong> scales in 12/19/22/31/53-EDO, <strong>Wilson CPS</strong> polytopes (Hexany <code>[1,3,5,7]</code> &amp; Eikosany <code>[1,3,5,7,9,11]</code>), and rank-2 <strong>Regular Temperaments</strong> — audition live via <code>amadeus_worklet.wasm</code> <code>note_on_hz</code> or export a native <strong>MIDI 2.0 UMP Clip (<code>.midi2</code>, Pitch 7.25)</strong>!</p>
+      <div class="row">
+        <select id="xenModeSel">
+          <option value="mos:31:18:7" selected>MOS · 31-EDO Quarter-Comma Meantone (5L 2s)</option>
+          <option value="mos:19:11:7">MOS · 19-EDO Meantone Diatonic (5L 2s)</option>
+          <option value="mos:22:3:7">MOS · 22-EDO Porcupine (4L 3s)</option>
+          <option value="mos:22:13:7">MOS · 22-EDO Superpyth (5L 2s)</option>
+          <option value="mos:31:14:9">MOS · 31-EDO Maverick (7L 2s)</option>
+          <option value="mos:53:31:7">MOS · 53-EDO Mercator Diatonic (5L 2s)</option>
+          <option value="cps:1,3,5,7:2">Wilson CPS · Hexany [1,3,5,7] choose 2 (6 pitches, 12 edges)</option>
+          <option value="cps:1,3,5,7,9,11:3">Wilson CPS · Eikosany [1,3,5,7,9,11] choose 3 (20 pitches, 90 edges)</option>
+        </select>
+        <button id="xenPlayBtn" class="btn-gold">⚡ Audition in Worklet</button>
+        <button id="xenMidi2Btn" class="btn-primary">↓ .midi2 (MIDI 2.0 UMP)</button>
+      </div>
+      <div class="grid-2">
+        <div class="svg-box" id="xenSvgBox" style="padding:10px"></div>
+        <div id="xenInfoBox" style="font-size:0.78rem; color:var(--muted); display:flex; flex-direction:column; gap:8px; justify-content:center"></div>
+      </div>
+    </section>
+
+    <!-- LAB 6: Drop-In Browser SoundFont2 (.sf2) Auditioner (Pure Rust rustysynth in WASM) -->
     <section class="card">
       <div class="row" style="justify-content:space-between">
         <h2>🎹 Browser SoundFont2 (.sf2) Auditioner (Pure-Rust <code>rustysynth</code> in WASM)</h2>
@@ -283,7 +311,11 @@
       compareTunings,
       counterpointToMusicXml,
       encodeOscTension,
+      exportMidi2ClipHz,
       exportMtsSysex,
+      generateCpsSet,
+      generateMosScale,
+      regularTemperaments,
       renderProgressionSf2Pcm,
       renderTunedPitchesPcm,
       renderVoiceLedPcm,
@@ -866,7 +898,116 @@
     runVosa();
 
     // -------------------------------------------------------------------------
-    // LAB 5: Browser SoundFont2 (.sf2) Auditioner
+    // LAB 5A: Xenharmonic MOS, Wilson CPS & MIDI 2.0 UMP Clip Explorer
+    // -------------------------------------------------------------------------
+    const xenModeSel = document.getElementById("xenModeSel");
+    const xenStatsPill = document.getElementById("xenStatsPill");
+    const xenSvgBox = document.getElementById("xenSvgBox");
+    const xenInfoBox = document.getElementById("xenInfoBox");
+    let xenCurrentHz = [];
+    let xenCurrentSlug = "31edo-mos";
+    const regTemps = regularTemperaments();
+
+    function renderXenExplorer() {
+      const val = xenModeSel.value;
+      const rootHz = 261.6256; // C4
+      const W = 440, H = 190, cx = 115, cy = 95, R = 70;
+      let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-height:195px;display:block">`;
+      svg += `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#273049" stroke-width="1.5"/>`;
+
+      if (val.startsWith("mos:")) {
+        const [, edoS, genS, sizeS] = val.split(":");
+        const edo = Number(edoS), gen = Number(genS), size = Number(sizeS);
+        const mos = generateMosScale(edo, gen, size, rootHz);
+        xenCurrentHz = Array.from(mos.freqs_hz);
+        xenCurrentSlug = `mos-${edo}edo-${mos.signature.replace(/\s+/g, "")}`;
+        xenStatsPill.textContent = `${edo}-EDO · ${mos.signature} · ${mos.ls_pattern}`;
+
+        // Plot pitch circle degrees + L/s step arcs
+        mos.cents.forEach((c, idx) => {
+          const ang = (c / 1200) * Math.PI * 2 - Math.PI / 2;
+          const x = cx + R * Math.cos(ang), y = cy + R * Math.sin(ang);
+          const lx = cx + (R + 16) * Math.cos(ang), ly = cy + (R + 16) * Math.sin(ang);
+          svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="${idx === 0 ? "#f59e0b" : "#38bdf8"}" stroke="#0d111b" stroke-width="1.3"/>`;
+          svg += `<text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" text-anchor="middle" font-size="9" fill="#eef2f9" font-weight="700">${mos.steps[idx]}</text>`;
+        });
+        // Plot step bars on right
+        const bx0 = 225, bw = 195;
+        mos.cents.forEach((c, idx) => {
+          const y = 16 + idx * (162 / Math.max(1, mos.cents.length));
+          const w = Math.max(4, (c / 1200) * bw);
+          svg += `<rect x="${bx0}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="10" rx="3" fill="#38bdf8" opacity="0.82"/>`;
+          svg += `<text x="${bx0 + w + 5}" y="${(y + 8).toFixed(1)}" font-size="9" fill="#93a0bd">${c.toFixed(1)}¢</text>`;
+        });
+        svg += `</svg>`;
+        xenSvgBox.innerHTML = svg;
+
+        const modesHtml = mos.modes.slice(0, 4).map(m =>
+          `<span class="c-pill"><strong>#${m.brightness_rank}</strong> ${m.ls_pattern} (${m.steps.join(",")})</span>`
+        ).join("");
+        const tempsHtml = regTemps.map(t =>
+          `<div><strong>${t.name}</strong>: gen=${t.generator_cents.toFixed(1)}¢ · vanishes ${t.vanished_commas.join(", ")}</div>`
+        ).join("");
+        xenInfoBox.innerHTML = `
+          <div><strong style="color:var(--text)">${edo}-EDO MOS (${mos.signature})</strong> · L=${mos.large_step} steps, s=${mos.small_step} steps · IV=[${mos.interval_vector.slice(0, 8).join(",")}${mos.interval_vector.length > 8 ? ",…" : ""}]</div>
+          <div class="cents-pills">${modesHtml}</div>
+          <div style="border-top:1px solid var(--border); padding-top:6px; font-size:0.72rem">${tempsHtml}</div>
+        `;
+      } else {
+        const [, facS, kS] = val.split(":");
+        const factors = facS.split(",").map(Number);
+        const k = Number(kS);
+        const cps = generateCpsSet(factors, k, rootHz);
+        xenCurrentHz = Array.from(cps.freqs_hz);
+        xenCurrentSlug = `cps-${factors.join("-")}-k${k}`;
+        xenStatsPill.textContent = `${cps.name} · ${cps.pitches.length} pitches · ${cps.edges.length} edges`;
+
+        const pts = cps.pitches.map(p => {
+          const ang = (p.cents / 1200) * Math.PI * 2 - Math.PI / 2;
+          return { x: cx + R * Math.cos(ang), y: cy + R * Math.sin(ang), p };
+        });
+        cps.edges.forEach(e => {
+          const a = pts[e.from], b = pts[e.to];
+          if (a && b) {
+            svg += `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="#34d399" stroke-width="1" opacity="0.38"/>`;
+          }
+        });
+        pts.forEach(({ x, y, p }, idx) => {
+          svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.2" fill="${idx === 0 ? "#f59e0b" : "#34d399"}" stroke="#0d111b" stroke-width="1.2"/>`;
+        });
+        svg += `<text x="225" y="28" font-size="11" fill="#eef2f9" font-weight="700">${cps.name}</text>`;
+        cps.pitches.slice(0, 10).forEach((p, idx) => {
+          svg += `<text x="225" y="${46 + idx * 14}" font-size="9.5" fill="#93a0bd">${p.label} = ${p.num}/${p.den} (${p.cents.toFixed(1)}¢)</text>`;
+        });
+        svg += `</svg>`;
+        xenSvgBox.innerHTML = svg;
+
+        xenInfoBox.innerHTML = `
+          <div><strong style="color:var(--text)">${cps.name}</strong> · ${cps.pitches.length} exact JI vertices · ${cps.edges.length} polytope edges</div>
+          <div class="cents-pills">${cps.pitches.slice(0, 12).map(p => `<span class="c-pill"><strong>${p.num}/${p.den}</strong> ${p.cents.toFixed(1)}¢</span>`).join("")}</div>
+        `;
+      }
+    }
+
+    xenModeSel.onchange = renderXenExplorer;
+    document.getElementById("xenPlayBtn").onclick = () => {
+      if (xenCurrentHz.length) playMicrotonalWorklet(xenCurrentHz.slice(0, 12));
+    };
+    document.getElementById("xenMidi2Btn").onclick = () => {
+      if (!xenCurrentHz.length) return;
+      const bytes = exportMidi2ClipHz(xenCurrentHz, 0.75, 112);
+      const blob = new Blob([new Uint8Array(bytes)], { type: "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `amadeus-${xenCurrentSlug}.midi2`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+    renderXenExplorer();
+
+    // -------------------------------------------------------------------------
+    // LAB 6: Browser SoundFont2 (.sf2) Auditioner
     // -------------------------------------------------------------------------
     let loadedSf2Bytes = null;
     const sf2FileInput = document.getElementById("sf2FileInput");

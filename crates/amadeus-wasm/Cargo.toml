@@ -14,6 +14,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 amadeus-core.workspace = true
+amadeus-xenharmonic.workspace = true
 amadeus-score.workspace = true
 amadeus-io.workspace = true
 amadeus-audio = { path = "../amadeus-audio", default-features = false, features = ["sf2"] }
