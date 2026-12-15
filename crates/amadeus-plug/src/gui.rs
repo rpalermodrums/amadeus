@@ -429,7 +429,7 @@ pub fn render_plug_gui_svg(snap: &AmadeusGuiSnapshot) -> String {
   <rect x="0" y="0" width="{GUI_WIDTH}" height="46" rx="12" fill="#131b2e"/>
   <line x1="0" y1="46" x2="{GUI_WIDTH}" y2="46" stroke="#d97706" stroke-width="2"/>
   <text x="16" y="29" fill="#f8fafc" font-size="14" font-weight="700" letter-spacing="0.04em">AMADEUS PLUG</text>
-  <text x="142" y="29" fill="#94a3b8" font-size="11" font-weight="600">v0.5.0 • CLAP / VST3 MIDI-FX</text>
+  <text x="142" y="29" fill="#94a3b8" font-size="11" font-weight="600">v1.0.0 • CLAP / VST3 MIDI-FX</text>
   <rect x="372" y="13" width="172" height="22" rx="11" fill="#1e293b" stroke="#38bdf8" stroke-width="1"/>
   <text x="458" y="28" text-anchor="middle" fill="#38bdf8" font-size="11" font-weight="600">{mode}</text>
   <rect x="14" y="60" width="302" height="264" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>

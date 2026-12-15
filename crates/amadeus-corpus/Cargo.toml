@@ -1,0 +1,18 @@
+[package]
+name = "amadeus-corpus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords = ["music-theory", "corpus", "musicology", "gttm", "spiral-array"]
+categories = ["multimedia::audio", "science", "algorithms"]
+description = "Four-Century 32-work empirical musicology corpus harness across Renaissance/Baroque, Classical/Romantic, Swing/Bebop, and Post-Bop/Modal eras"
+
+[dependencies]
+amadeus-core.workspace = true
+amadeus-score.workspace = true
+amadeus-io.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

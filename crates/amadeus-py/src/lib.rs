@@ -1261,6 +1261,33 @@ pub fn transcribe_pcm_to_score_json(
     serde_json::to_string(&report).map_err(to_py_err)
 }
 
+#[pyfunction]
+pub fn analyze_builtin_corpus_json() -> PyResult<String> {
+    let report = amadeus_corpus::analyze_builtin_corpus().map_err(to_py_err)?;
+    serde_json::to_string(&report).map_err(to_py_err)
+}
+
+#[pyfunction]
+pub fn encode_jam_packet_binary<'py>(
+    py: Python<'py>,
+    packet_json: &str,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let pkt = amadeus_io::JamWirePacket::decode_json(packet_json).map_err(to_py_err)?;
+    Ok(PyBytes::new(py, &pkt.encode_binary()))
+}
+
+#[pyfunction]
+pub fn decode_jam_packet_binary(bytes: &[u8]) -> PyResult<String> {
+    let pkt = amadeus_io::JamWirePacket::decode_binary(bytes).map_err(to_py_err)?;
+    pkt.encode_json().map_err(to_py_err)
+}
+
+#[pyfunction]
+pub fn estimate_jam_clock_offset(t0_ms: u64, t1_ms: u64, t2_ms: u64, t3_ms: u64) -> (f64, f64) {
+    let est = amadeus_io::estimate_clock_offset_ms(t0_ms, t1_ms, t2_ms, t3_ms);
+    (est.rtt_ms, est.offset_ms)
+}
+
 /// Register all `amadeus` classes and functions onto any PyO3 module (reusable by `barry-py`!).
 pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyInterval>()?;
@@ -1310,6 +1337,10 @@ pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(list_amadeus_mcp_tools_json, m)?)?;
     m.add_function(wrap_pyfunction!(transcribe_wav_to_score_json, m)?)?;
     m.add_function(wrap_pyfunction!(transcribe_pcm_to_score_json, m)?)?;
+    m.add_function(wrap_pyfunction!(analyze_builtin_corpus_json, m)?)?;
+    m.add_function(wrap_pyfunction!(encode_jam_packet_binary, m)?)?;
+    m.add_function(wrap_pyfunction!(decode_jam_packet_binary, m)?)?;
+    m.add_function(wrap_pyfunction!(estimate_jam_clock_offset, m)?)?;
     Ok(())
 }
 

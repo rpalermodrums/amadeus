@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod abc;
+pub mod jam_packet;
 pub mod kern;
 pub mod lilypond;
 pub mod mei;
@@ -29,11 +30,14 @@ pub enum IoError {
     Kern(String),
     #[error("WAV error: {0}")]
     Wav(String),
+    #[error("format error: {0}")]
+    Format(String),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 }
 
 pub use abc::{decode_abc, encode_abc, DecodedAbc};
+pub use jam_packet::{estimate_clock_offset_ms, ClockSyncEstimate, JamWirePacket};
 pub use kern::{decode_kern, decode_kern_score, encode_kern, pitch_to_kern, DecodedKern};
 pub use lilypond::{encode_lilypond, pitch_to_lilypond};
 pub use mei::{decode_mei, encode_mei_score, DecodedMei};

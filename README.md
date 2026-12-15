@@ -28,6 +28,10 @@ Named after **Wolfgang Amadeus Mozart**, `amadeus` models pitch, harmony, voice 
 - **Agentic Model Context Protocol & Out-of-Core Audio-to-Score Sidecar (`amadeus-mcp`, `amadeus-ml`)**
   - **Spec-Compliant MCP JSON-RPC 2.0 Server** (`amadeus-mcp`, `protocolVersion: "2024-11-05"`, `#![forbid(unsafe_code)]`, `stdio` binary + WASM): exposes **10 deterministic zero-hallucination tools** (`amadeus_verify_counterpoint`, `amadeus_realize_figured_bass`, `amadeus_spell_and_separate_midi`, `amadeus_analyze_spiral_and_tonnetz`, `amadeus_reduce_gttm_hierarchy`, `amadeus_xenharmonic_explore`, `amadeus_analyze_pcset_and_row`, `amadeus_convert_notation`, `amadeus_export_midi2_and_mts`, `amadeus_parse_roman_dialect`), 3 built-in theory resources, and 3 prompts.
   - **Optional Out-of-Core Polyphonic Audio-to-Score Sidecar** (`amadeus-ml`, `#![forbid(unsafe_code)]`, ADR-010 weight-free `amadeus-core` guarantee): Hann-windowed log-frequency CQT + Klapuri iterative `2nd..6th` overtone peeling + hysteresis note tracker (plus pluggable `TranscriptionBackend` / `ExternalSidecarFrameSpec` JSON schema for ONNX/Candle/WebGPU posteriors) feeding directly into `PS13s1` spelling → `VoSA` voice separation → `Score` + MusicXML 4.0 + ABC 2.1.
+- **Collaborative Jam Wire Codec, Four-Century Corpus & Adversarial Fuzzing (`amadeus-io`, `amadeus-corpus`, `v1.0.0` GA)**
+  - **Symbolic WebRTC Jam Wire Packet Codec** (`amadeus-io::jam_packet`): `< 64 B` binary + JSON frames (`ClockPing`/`ClockPong` with NTP RTT & `estimate_clock_offset_ms`, `NoteUmp` MIDI 2.0 Pitch 7.25 + 6-bus routing, `ChordSync`, `TurnSpotlight`, `PeerHello`) for sub-2 KB/s peer-to-peer jamming.
+  - **Four-Century Multi-Era Corpus Harness** (`amadeus-corpus`, `#![forbid(unsafe_code)]`): built-in **32-Work Clean-Room / Public-Domain Corpus** (`8` works × `4` eras: *Renaissance/Baroque*, *Classical/Romantic*, *Swing/Bebop*, *Post-Bop/Modal*) plus directory/text batch ingestion computing modulation counts, Neo-Riemannian PLR cost, Chew 3D Spiral Array tension, and GTTM 50%-Middleground reduction ratios.
+  - **Adversarial `proptest` Parser Fuzzing Gate**: zero-panic randomized fuzz campaigns across every binary & text decoder in `amadeus-io` and `amadeus-core` (`v1.0.0` GA lockstep across all **13** crates).
 
 ---
 
@@ -72,6 +76,7 @@ flowchart LR
 | [`crates/amadeus-plug`](crates/amadeus-plug) | Native **CLAP & VST3** MIDI-FX plugin (`nih-plug`) with lock-free `Editor` GUI, live `MTS-ESP` Master IPC, Tonnetz `P`/`L`/`R`, and MPE | Native DAW plugin (`cdylib`) |
 | [`crates/amadeus-mcp`](crates/amadeus-mcp) | Model Context Protocol (`2024-11-05`) JSON-RPC 2.0 server (`stdio` + WASM) exposing 10 deterministic music-theory tools, resources & prompts | `#![forbid(unsafe_code)]`, native + `wasm32` |
 | [`crates/amadeus-ml`](crates/amadeus-ml) | Optional out-of-core polyphonic PCM/WAV audio-to-score transcriber (CQT + Klapuri overtone peeling + `ExternalSidecarFrameSpec` → `PS13s1` → `VoSA` → MusicXML/ABC) | `#![forbid(unsafe_code)]`, native + `wasm32` |
+| [`crates/amadeus-corpus`](crates/amadeus-corpus) | Four-Century 32-work empirical musicology corpus harness (`8` × `4` eras) + external `.krn`/`.rntxt`/`.abc`/`.mei`/`.musicxml` batch analysis | `#![forbid(unsafe_code)]`, native + `wasm32` |
 | [`crates/amadeus-py`](crates/amadeus-py) & [`python/amadeus`](python/amadeus) | Python bindings (`PyO3` + `abi3-py311`) with complete `.pyi` type stubs built via `maturin` | Python 3.11+ |
 | [`packages/amadeus-ts`](packages/amadeus-ts) | TypeScript SDK, Web Audio player, `AudioWorklet` processor, and interactive browser studios (`demo/index.html`, `demo/lab.html`) | Browser / Node / TypeScript |
 

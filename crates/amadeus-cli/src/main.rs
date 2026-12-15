@@ -375,6 +375,15 @@ enum Command {
         #[arg(long)]
         request: Option<String>,
     },
+    /// Run the 32-work Four-Century empirical corpus harness (or scan an external directory)
+    CorpusSummary {
+        /// Optional external directory containing .krn, .rntxt, .abc, .mei, or .musicxml scores
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Emit machine-readable JSON instead of the formatted table
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn main() {
@@ -1233,6 +1242,41 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             };
             if let Some(reply) = amadeus_mcp::handle_mcp_jsonrpc(&req_str) {
                 println!("{reply}");
+            }
+        }
+        Command::CorpusSummary { dir, json } => {
+            let report = if let Some(path) = dir {
+                amadeus_corpus::analyze_corpus_directory(
+                    &path,
+                    amadeus_corpus::CorpusEra::ClassicalRomantic,
+                )?
+            } else {
+                amadeus_corpus::analyze_builtin_corpus()?
+            };
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "Amadeus Four-Century Corpus Summary ({} works across {} eras):",
+                    report.total_works,
+                    report.era_summaries.len()
+                );
+                println!(
+                    "  {:<52} {:>5} {:>6} {:>7} {:>7} {:>7} {:>8}",
+                    "Era", "Works", "Mods", "PLR", "Strain", "Diam", "GTTM50%"
+                );
+                for s in &report.era_summaries {
+                    println!(
+                        "  {:<52} {:>5} {:>6.2} {:>7.2} {:>7.3} {:>7.3} {:>7.2}x",
+                        s.era_label,
+                        s.work_count,
+                        s.mean_modulations,
+                        s.mean_plr_cost,
+                        s.mean_tensile_strain,
+                        s.mean_cloud_diameter,
+                        s.mean_gttm_50_ratio
+                    );
+                }
             }
         }
     }

@@ -1,6 +1,6 @@
 [package]
 name = "amadeus-py"
-version = "0.7.0"
+version = "1.0.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["Ryan Palermo <ryan@ryanpalermo.dev>"]
@@ -21,6 +21,7 @@ amadeus-io = { path = "../amadeus-io" }
 amadeus-audio = { path = "../amadeus-audio" }
 amadeus-mcp = { path = "../amadeus-mcp" }
 amadeus-ml = { path = "../amadeus-ml" }
+amadeus-corpus = { path = "../amadeus-corpus" }
 pyo3 = { version = "0.24", features = ["abi3-py311"] }
 rayon = "1"
 serde_json = "1"

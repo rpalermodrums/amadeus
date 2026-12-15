@@ -19,6 +19,7 @@ amadeus-score.workspace = true
 amadeus-io.workspace = true
 amadeus-mcp.workspace = true
 amadeus-ml.workspace = true
+amadeus-corpus.workspace = true
 amadeus-audio = { path = "../amadeus-audio", default-features = false, features = ["sf2"] }
 js-sys.workspace = true
 serde.workspace = true

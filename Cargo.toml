@@ -10,6 +10,7 @@ members = [
     "crates/amadeus-wasm",
     "crates/amadeus-mcp",
     "crates/amadeus-ml",
+    "crates/amadeus-corpus",
 ]
 exclude = [
     "crates/amadeus-py",
@@ -18,7 +19,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.7.0"
+version = "1.0.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["Ryan Palermo <ryan@ryanpalermo.dev>"]
@@ -47,6 +48,7 @@ amadeus-io = { path = "crates/amadeus-io" }
 amadeus-audio = { path = "crates/amadeus-audio" }
 amadeus-mcp = { path = "crates/amadeus-mcp" }
 amadeus-ml = { path = "crates/amadeus-ml" }
+amadeus-corpus = { path = "crates/amadeus-corpus" }
 
 [profile.release]
 opt-level = "s"

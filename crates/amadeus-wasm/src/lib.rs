@@ -1613,7 +1613,7 @@ pub fn render_amadeus_plug_gui_svg_js(
   <rect x="0" y="0" width="560" height="46" rx="12" fill="#131b2e"/>
   <line x1="0" y1="46" x2="560" y2="46" stroke="#d97706" stroke-width="2"/>
   <text x="16" y="29" fill="#f8fafc" font-size="14" font-weight="700" letter-spacing="0.04em">AMADEUS PLUG</text>
-  <text x="142" y="29" fill="#94a3b8" font-size="11" font-weight="600">v0.5.0 • CLAP / VST3 MIDI-FX</text>
+  <text x="142" y="29" fill="#94a3b8" font-size="11" font-weight="600">v1.0.0 • CLAP / VST3 MIDI-FX</text>
   <rect x="372" y="13" width="172" height="22" rx="11" fill="#1e293b" stroke="#38bdf8" stroke-width="1"/>
   <text x="458" y="28" text-anchor="middle" fill="#38bdf8" font-size="11" font-weight="600">{mode}</text>
   <rect x="14" y="60" width="302" height="264" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
@@ -1786,4 +1786,38 @@ pub fn synthesize_progression_wav_js(symbols: Vec<String>, bpm: f64) -> Result<V
     };
     let buf = render_timeline(&tl, &cfg, &EqualTemperament::default());
     encode_wav_bytes(&buf.samples, buf.sample_rate, 2).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "analyzeBuiltinCorpusJson")]
+pub fn analyze_builtin_corpus_json_js() -> Result<String, JsValue> {
+    let report = amadeus_corpus::analyze_builtin_corpus().map_err(to_js_err)?;
+    serde_json::to_string(&report).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "encodeJamPacketBinary")]
+pub fn encode_jam_packet_binary_js(packet_json: &str) -> Result<Vec<u8>, JsValue> {
+    let pkt = amadeus_io::JamWirePacket::decode_json(packet_json).map_err(to_js_err)?;
+    Ok(pkt.encode_binary())
+}
+
+#[wasm_bindgen(js_name = "decodeJamPacketBinary")]
+pub fn decode_jam_packet_binary_js(bytes: &[u8]) -> Result<String, JsValue> {
+    let pkt = amadeus_io::JamWirePacket::decode_binary(bytes).map_err(to_js_err)?;
+    pkt.encode_json().map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "estimateJamClockOffset")]
+pub fn estimate_jam_clock_offset_js(
+    t0_ms: f64,
+    t1_ms: f64,
+    t2_ms: f64,
+    t3_ms: f64,
+) -> Result<JsValue, JsValue> {
+    let est = amadeus_io::estimate_clock_offset_ms(
+        t0_ms.max(0.0).round() as u64,
+        t1_ms.max(0.0).round() as u64,
+        t2_ms.max(0.0).round() as u64,
+        t3_ms.max(0.0).round() as u64,
+    );
+    serde_wasm_bindgen::to_value(&est).map_err(to_js_err)
 }
