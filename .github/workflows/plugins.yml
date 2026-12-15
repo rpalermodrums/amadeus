@@ -1,0 +1,89 @@
+name: Build Native DAW Plugins (CLAP & VST3)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-plugins:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS Universal (arm64 + x86_64)
+            os: macos-latest
+            platform: macos-universal
+          - name: Linux x86_64
+            os: ubuntu-latest
+            platform: linux-x86_64
+          - name: Windows x86_64
+            os: windows-latest
+            platform: windows-x86_64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: ${{ matrix.platform == 'macos-universal' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Cache Cargo registry & build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            crates/amadeus-plug -> crates/amadeus-plug/target
+
+      - name: Lint & test amadeus-plug
+        run: |
+          cargo clippy --manifest-path crates/amadeus-plug/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path crates/amadeus-plug/Cargo.toml
+
+      - name: Build & bundle macOS Universal (.clap + .vst3)
+        if: matrix.platform == 'macos-universal'
+        shell: bash
+        run: |
+          cargo build --manifest-path crates/amadeus-plug/Cargo.toml --release --target aarch64-apple-darwin
+          cargo build --manifest-path crates/amadeus-plug/Cargo.toml --release --target x86_64-apple-darwin
+          mkdir -p crates/amadeus-plug/target/release
+          lipo -create \
+            crates/amadeus-plug/target/aarch64-apple-darwin/release/libamadeus_plug.dylib \
+            crates/amadeus-plug/target/x86_64-apple-darwin/release/libamadeus_plug.dylib \
+            -output crates/amadeus-plug/target/release/libamadeus_plug.dylib
+          bash scripts/bundle-plugins.sh --skip-build
+
+      - name: Build & bundle Linux x86_64 (.clap + .vst3)
+        if: matrix.platform == 'linux-x86_64'
+        shell: bash
+        run: |
+          cargo build --manifest-path crates/amadeus-plug/Cargo.toml --release
+          mkdir -p dist/plugins/amadeus-plug.vst3/Contents/x86_64-linux
+          cp crates/amadeus-plug/target/release/libamadeus_plug.so dist/plugins/amadeus-plug.clap
+          cp crates/amadeus-plug/target/release/libamadeus_plug.so dist/plugins/amadeus-plug.vst3/Contents/x86_64-linux/amadeus-plug.so
+
+      - name: Build & bundle Windows x86_64 (.clap + .vst3)
+        if: matrix.platform == 'windows-x86_64'
+        shell: pwsh
+        run: |
+          cargo build --manifest-path crates/amadeus-plug/Cargo.toml --release
+          New-Item -ItemType Directory -Force -Path dist/plugins/amadeus-plug.vst3/Contents/x86_64-win | Out-Null
+          Copy-Item crates/amadeus-plug/target/release/amadeus_plug.dll dist/plugins/amadeus-plug.clap
+          Copy-Item crates/amadeus-plug/target/release/amadeus_plug.dll dist/plugins/amadeus-plug.vst3/Contents/x86_64-win/amadeus-plug.vst3
+
+      - name: Upload bundled CLAP & VST3 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: amadeus-plug-${{ matrix.platform }}
+          path: dist/plugins
+          if-no-files-found: error

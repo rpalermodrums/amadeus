@@ -2,7 +2,12 @@
 //!
 //! Receives live MIDI in a DAW and outputs real-time harmonized diatonic triads, rootless jazz
 //! voicings, Neo-Riemannian `P`/`L`/`R` Tonnetz transforms, or sample-accurate microtonal MPE
-//! pitch-bend streams (5-Limit JI, Quarter-Comma Meantone, 19-EDO, 31-EDO) with zero stuck notes.
+//! pitch-bend streams (5-Limit JI, Quarter-Comma Meantone, 19-EDO, 31-EDO) with zero stuck notes,
+//! a lock-free native `Editor` GUI (Tonnetz + Chew 3D Spiral Array tensile strain), and live
+//! ODDSound `MTS-ESP` Master IPC broadcasting.
+
+pub mod gui;
+pub mod mts_master;
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -14,6 +19,12 @@ use amadeus_core::{
 };
 use amadeus_io::MtsTuningTable;
 use nih_plug::prelude::*;
+
+pub use gui::{
+    render_plug_gui_rgba, render_plug_gui_svg, AmadeusGuiSnapshot, AmadeusPlugEditor, GuiState,
+    GUI_HEIGHT, GUI_WIDTH,
+};
+pub use mts_master::{MtsEspMaster, MtsMasterStatus};
 
 #[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HarmonyMode {
@@ -147,6 +158,9 @@ impl ActiveNoteSlot {
 
 pub struct AmadeusPlug {
     params: Arc<AmadeusPlugParams>,
+    gui_state: Arc<GuiState>,
+    mts_master: MtsEspMaster,
+    last_mts_key_tuning: Option<(KeyTonic, TuningChoice)>,
     /// Active harmonized output voices indexed by `[input_channel][input_note]`.
     active_notes: [[ActiveNoteSlot; 128]; 16],
     /// Reference counts of currently sounding output notes indexed by `[out_channel][out_note]`,
@@ -159,6 +173,9 @@ impl Default for AmadeusPlug {
     fn default() -> Self {
         Self {
             params: Arc::new(AmadeusPlugParams::default()),
+            gui_state: Arc::new(GuiState::default()),
+            mts_master: MtsEspMaster::new_standby(),
+            last_mts_key_tuning: None,
             active_notes: [[ActiveNoteSlot::empty(); 128]; 16],
             out_refcounts: [[0; 128]; 16],
             next_mpe_channel: 1,
@@ -512,6 +529,48 @@ impl AmadeusPlug {
         let key = Key::major(self.params.key_tonic.value().spc());
         Self::build_mts_tuning_table(self.params.tuning.value(), key).to_bulk_dump_sysex()
     }
+
+    /// Return the current live `MTS-ESP` Master IPC connection status.
+    pub fn mts_master_status(&self) -> MtsMasterStatus {
+        self.mts_master.status()
+    }
+
+    /// Capture an immutable UI snapshot of the plugin's current Tonnetz, Spiral Array, and tuning state.
+    pub fn gui_snapshot(&self) -> AmadeusGuiSnapshot {
+        self.gui_state.snapshot()
+    }
+
+    /// Render the current plugin GUI as a crisp `560×340` vector SVG.
+    pub fn render_gui_svg(&self) -> String {
+        render_plug_gui_svg(&self.gui_state.snapshot())
+    }
+
+    /// Recompute the 128-bit active note mask and Chew Spiral Array strain into lock-free [`GuiState`].
+    /// Strictly zero-allocation and lock-free for real-time audio-thread safety.
+    fn sync_gui_active_notes(&self, key_root_pc: u8) {
+        let mut mask_lo = 0u64;
+        let mut mask_hi = 0u64;
+        let mut active_pcs = [false; 12];
+        for n in 0..128usize {
+            let mut held = false;
+            for ch in 0..16usize {
+                if self.out_refcounts[ch][n] > 0 {
+                    held = true;
+                    break;
+                }
+            }
+            if held {
+                if n < 64 {
+                    mask_lo |= 1u64 << n;
+                } else {
+                    mask_hi |= 1u64 << (n - 64);
+                }
+                active_pcs[n % 12] = true;
+            }
+        }
+        let strain = AmadeusGuiSnapshot::estimate_spiral_strain(&active_pcs, key_root_pc);
+        self.gui_state.store_active_notes(mask_lo, mask_hi, strain);
+    }
 }
 
 impl Plugin for AmadeusPlug {
@@ -539,6 +598,42 @@ impl Plugin for AmadeusPlug {
         self.params.clone()
     }
 
+    fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
+        Some(Box::new(AmadeusPlugEditor::new(
+            self.params.clone(),
+            self.gui_state.clone(),
+        )))
+    }
+
+    fn initialize(
+        &mut self,
+        _audio_io_layout: &AudioIOLayout,
+        _buffer_config: &BufferConfig,
+        _context: &mut impl InitContext<Self>,
+    ) -> bool {
+        let key_tonic = self.params.key_tonic.value();
+        let tuning = self.params.tuning.value();
+        let status = self.mts_master.try_register();
+        match status {
+            MtsMasterStatus::Active { clients } => {
+                let table = Self::build_mts_tuning_table(tuning, Key::major(key_tonic.spc()));
+                self.mts_master.broadcast_table(&table);
+                self.last_mts_key_tuning = Some((key_tonic, tuning));
+                self.gui_state.store_mts_status(true, clients);
+            }
+            MtsMasterStatus::Standby => {
+                self.gui_state.store_mts_status(false, 0);
+            }
+        }
+        self.gui_state.store_params(
+            self.params.mode.value(),
+            key_tonic,
+            tuning,
+            self.params.mpe_bend_range.value(),
+        );
+        true
+    }
+
     fn reset(&mut self) {
         for ch in &mut self.active_notes {
             for slot in ch {
@@ -547,6 +642,7 @@ impl Plugin for AmadeusPlug {
         }
         self.out_refcounts = [[0; 128]; 16];
         self.next_mpe_channel = 1;
+        self.gui_state.store_active_notes(0, 0, 0.0);
     }
 
     fn process(
@@ -556,14 +652,30 @@ impl Plugin for AmadeusPlug {
         context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
         let mode = self.params.mode.value();
-        let key = Key::major(self.params.key_tonic.value().spc());
+        let key_tonic = self.params.key_tonic.value();
+        let key = Key::major(key_tonic.spc());
         let tuning = self.params.tuning.value();
-        let bend_range = self.params.mpe_bend_range.value().clamp(1, 96) as f64;
+        let bend_range_i = self.params.mpe_bend_range.value().clamp(1, 96);
+        let bend_range = bend_range_i as f64;
 
+        self.gui_state
+            .store_params(mode, key_tonic, tuning, bend_range_i);
+
+        let mut had_note_event = false;
         while let Some(event) = context.next_event() {
+            if matches!(
+                event,
+                NoteEvent::NoteOn { .. } | NoteEvent::NoteOff { .. } | NoteEvent::MidiCC { .. }
+            ) {
+                had_note_event = true;
+            }
             self.handle_event(event, mode, key, tuning, bend_range, &mut |ev| {
                 context.send_event(ev);
             });
+        }
+
+        if had_note_event {
+            self.sync_gui_active_notes(key.tonic.chroma());
         }
 
         ProcessStatus::Normal

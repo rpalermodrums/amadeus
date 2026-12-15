@@ -5,19 +5,20 @@ use amadeus_audio::{
     AuditionConfig, SynthPatch,
 };
 use amadeus_core::{
-    analyze_chord_in_key, analyze_notes_full, analyze_progression_full,
-    analyze_spiral_tension_chords, detect_cadence, detect_chords, find_key,
-    neo_riemannian_shortest_path, parse_figured_bass_line, realize_figured_bass,
-    separate_voices_vosa, solve_species_counterpoint, spell_midi_notes, voice_lead_progression,
-    Chord, CounterpointPosition, EqualTemperament, FiveLimitJI, Fretboard, Key, Meter, PCSet,
-    Pitch, Ps13Config, Pythagorean, QuarterCommaMeantone, Rational, Scale, SpeciesKind,
-    SpelledEdo, SpellingPreference, SymbolStyle, TimedEvent, Timeline, ToneRow, VoiceLeadConfig,
-    Voicing, VoicingStyle, WellTemperament,
+    analyze_chord_in_key, analyze_gttm_chord_reduction, analyze_gttm_reduction, analyze_notes_full,
+    analyze_progression_full, analyze_spiral_tension_chords, detect_cadence, detect_chords,
+    find_key, neo_riemannian_shortest_path, parse_figured_bass_line, realize_figured_bass,
+    reduce_at_threshold, separate_voices_vosa, solve_species_counterpoint, spell_midi_notes,
+    voice_lead_progression, Chord, CounterpointPosition, EqualTemperament, FiveLimitJI, Fretboard,
+    Key, Meter, PCSet, Pitch, Ps13Config, Pythagorean, QuarterCommaMeantone, Rational, Scale,
+    SpeciesKind, SpelledEdo, SpellingPreference, SymbolStyle, TimedEvent, Timeline, ToneRow,
+    VoiceLeadConfig, Voicing, VoicingStyle, WellTemperament,
 };
 use amadeus_io::{
-    decode_kern, decode_midi_spelled, decode_musicxml, decode_romantext, encode_lilypond,
-    encode_midi2_clip_bytes, encode_midi_bytes, encode_musicxml, write_wav_file, Midi2Options,
-    MidiOptions, MtsTuningTable, NoteEvent,
+    decode_abc, decode_kern, decode_kern_score, decode_mei, decode_midi_spelled, decode_musicxml,
+    decode_musicxml_score, decode_romantext, encode_abc, encode_lilypond, encode_mei_score,
+    encode_midi2_clip_bytes, encode_midi_bytes, encode_musicxml, encode_musicxml_score,
+    write_wav_file, Midi2Options, MidiOptions, MtsTuningTable, NoteEvent,
 };
 use amadeus_xenharmonic::{
     builtin_regular_temperaments, generate_cps, generate_mos,
@@ -332,6 +333,25 @@ enum Command {
         out: PathBuf,
         #[arg(required = true)]
         symbols: Vec<String>,
+    },
+    /// Hierarchical GTTM & Schenkerian structural reduction (Urlinie, Bassbrechung, threshold zoom)
+    Reduce {
+        #[arg(long, default_value = "C major")]
+        key: String,
+        #[arg(long, default_value_t = 0.40)]
+        threshold: f64,
+        #[arg(required = true)]
+        symbols: Vec<String>,
+    },
+    /// Losslessly convert between ABC (.abc), MEI 5.0 (.mei), MusicXML (.musicxml/.xml), and **kern (.krn)
+    Convert {
+        input: PathBuf,
+        #[arg(long, default_value = "musicxml")]
+        to: String,
+        #[arg(long)]
+        unroll: bool,
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
 }
 
@@ -1008,6 +1028,113 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 tuning,
                 out.display()
             );
+        }
+        Command::Reduce {
+            key,
+            threshold,
+            symbols,
+        } => {
+            let k: Key = key.parse()?;
+            let all_pitches: Result<Vec<Pitch>, _> =
+                symbols.iter().map(|s| s.parse::<Pitch>()).collect();
+            let report = if let Ok(pitches) = all_pitches {
+                let evs: Vec<TimedEvent<Pitch>> = pitches
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, p)| TimedEvent::new(Rational::from_int(i as i64), Rational::ONE, p))
+                    .collect();
+                analyze_gttm_reduction(&Timeline::from_events(evs), &k, Meter::COMMON)
+            } else {
+                let chords: Vec<(Rational, Rational, Chord)> = symbols
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| {
+                        let c: Chord = s.parse()?;
+                        Ok::<_, Box<dyn std::error::Error>>((
+                            Rational::from_int((i as i64) * 2),
+                            Rational::from_int(2),
+                            c,
+                        ))
+                    })
+                    .collect::<Result<_, _>>()?;
+                analyze_gttm_chord_reduction(&chords, &k, Meter::COMMON)
+            };
+            let reduced = reduce_at_threshold(&report, threshold);
+            println!(
+                "GTTM / Schenkerian Reduction in {} ({} -> {} events @ {:.0}%, {:.2}x compression)",
+                report.key,
+                reduced.total_events,
+                reduced.retained_events,
+                reduced.threshold * 100.0,
+                reduced.compression_ratio
+            );
+            let urlinie_str: Vec<String> = report
+                .urlinie_degrees
+                .iter()
+                .map(|d| format!("^{d}"))
+                .collect();
+            println!(
+                "  Urlinie:      {} (indices {:?})",
+                urlinie_str.join(" -> "),
+                report.urlinie_indices
+            );
+            println!("  Bassbrechung: indices {:?}", report.bass_pillar_indices);
+            println!("  Retained skeleton:");
+            for nd in &reduced.nodes {
+                let label = nd.chord_symbol.as_deref().unwrap_or(&nd.pitch_name);
+                println!(
+                    "    #{:<2} beat {:>4.1}  {:<10} sal={:.2}  {:?}  branch={:?}{}{}",
+                    nd.index,
+                    nd.onset_beats,
+                    label,
+                    nd.salience,
+                    nd.level,
+                    nd.branch_kind,
+                    if nd.is_urlinie { " [URLINIE]" } else { "" },
+                    if nd.is_bassbrechung { " [BASS]" } else { "" },
+                );
+            }
+        }
+        Command::Convert {
+            input,
+            to,
+            unroll,
+            out,
+        } => {
+            let text = std::fs::read_to_string(&input)?;
+            let ext = input
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let mut score = match ext.as_str() {
+                "abc" => decode_abc(&text)?.score,
+                "mei" => decode_mei(&text)?.score,
+                "krn" | "kern" => decode_kern_score(&text)?,
+                _ => decode_musicxml_score(&text)?,
+            };
+            let orig_bars = score.parts.first().map(|p| p.measures.len()).unwrap_or(0);
+            if unroll {
+                score = score.unroll_repeats();
+            }
+            let out_bars = score.parts.first().map(|p| p.measures.len()).unwrap_or(0);
+            let rendered = match to.trim().to_ascii_lowercase().as_str() {
+                "abc" => encode_abc(&score),
+                "mei" => encode_mei_score(&score),
+                "musicxml" | "xml" => encode_musicxml_score(&score),
+                other => return Err(format!("unsupported --to target format: {other}").into()),
+            };
+            if let Some(out_path) = out {
+                std::fs::write(&out_path, &rendered)?;
+                println!(
+                    "Converted {} ({orig_bars} bars -> {out_bars} bars, unroll={unroll}) -> {} ({} bytes)",
+                    input.display(),
+                    out_path.display(),
+                    rendered.len()
+                );
+            } else {
+                println!("{rendered}");
+            }
         }
     }
     Ok(())

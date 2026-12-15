@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use amadeus_core::{Meter, Pitch, Rational, TimedEvent, Timeline};
 use amadeus_score::{
-    Articulation, Barline, Clef, Dynamic, Measure, MeasureAttributes, Part, Score, ScoreItem,
-    TieKind, Voice,
+    Articulation, Barline, ChordSymbolItem, Clef, Dynamic, Hairpin, Measure, MeasureAttributes,
+    Part, Score, ScoreItem, SlurMark, TieKind, TupletSpec, Voice,
 };
 use serde::{Deserialize, Serialize};
 
@@ -673,6 +673,28 @@ pub fn decode_musicxml_score(xml: &str) -> Result<Score, IoError> {
                 };
                 let tie = parse_tie_from_note_body(body);
                 let articulations = parse_articulations_from_note_body(body);
+                let tuplet = find_next_block(body, "time-modification").and_then(|(tm, _)| {
+                    let act: u8 = extract_tag_text(tm, "actual-notes")?.parse().ok()?;
+                    let norm: u8 = extract_tag_text(tm, "normal-notes")?.parse().ok()?;
+                    if act > 0 && norm > 0 {
+                        Some(TupletSpec {
+                            actual: act,
+                            normal: norm,
+                        })
+                    } else {
+                        None
+                    }
+                });
+                let slur = if body.contains("<slur") && body.contains("type=\"start\"") {
+                    Some(SlurMark::Start)
+                } else if body.contains("<slur") && body.contains("type=\"stop\"") {
+                    Some(SlurMark::Stop)
+                } else {
+                    None
+                };
+                let lyric = find_next_block(body, "lyric")
+                    .and_then(|(lb, _)| extract_tag_text(lb, "text"))
+                    .map(|s| s.to_string());
                 let dyn_val = pending_dynamic.take();
                 let vel = dyn_val.map(Dynamic::default_velocity).unwrap_or(88);
 
@@ -686,6 +708,9 @@ pub fn decode_musicxml_score(xml: &str) -> Result<Score, IoError> {
                             tie: t0,
                             dynamic: dy0,
                             articulations: a0,
+                            tuplet: tup0,
+                            slur: sl0,
+                            lyric: ly0,
                         }) => {
                             let new_chord = ScoreItem::Chord {
                                 pitches: vec![*p0, pitch],
@@ -694,6 +719,9 @@ pub fn decode_musicxml_score(xml: &str) -> Result<Score, IoError> {
                                 ties: vec![*t0, tie],
                                 dynamic: *dy0,
                                 articulations: a0.clone(),
+                                tuplet: *tup0,
+                                slur: *sl0,
+                                lyric: ly0.clone(),
                             };
                             *items.last_mut().unwrap() = new_chord;
                         }
@@ -709,6 +737,9 @@ pub fn decode_musicxml_score(xml: &str) -> Result<Score, IoError> {
                                 tie,
                                 dynamic: dyn_val,
                                 articulations,
+                                tuplet,
+                                slur,
+                                lyric,
                             });
                         }
                     }
@@ -720,8 +751,62 @@ pub fn decode_musicxml_score(xml: &str) -> Result<Score, IoError> {
                         tie,
                         dynamic: dyn_val,
                         articulations,
+                        tuplet,
+                        slur,
+                        lyric,
                     });
                 }
+            }
+
+            let repeat_start = meas_body.contains("repeat direction=\"forward\"");
+            let volta = meas_body.find("<ending").and_then(|pos| {
+                let tail = &meas_body[pos..];
+                let end = tail.find('>')?;
+                extract_attr(&tail[..end], "number").and_then(|s| s.parse::<u8>().ok())
+            });
+            let mut chord_symbols = Vec::new();
+            let mut h_scan = meas_body;
+            while let Some((h_body, after_h)) = find_next_block(h_scan, "harmony") {
+                h_scan = after_h;
+                if let Some(root_step) = find_next_block(h_body, "root")
+                    .and_then(|(rb, _)| extract_tag_text(rb, "root-step"))
+                {
+                    let root_alt = find_next_block(h_body, "root")
+                        .and_then(|(rb, _)| extract_tag_text(rb, "root-alter"))
+                        .and_then(|s| s.parse::<i32>().ok())
+                        .unwrap_or(0);
+                    let acc = match root_alt {
+                        -1 => "b",
+                        1 => "#",
+                        _ => "",
+                    };
+                    let kind_text = extract_tag_text(h_body, "kind").unwrap_or("");
+                    let suffix = match kind_text {
+                        "minor" => "m",
+                        "dominant" => "7",
+                        "major-seventh" => "maj7",
+                        "minor-seventh" => "m7",
+                        "diminished" => "dim",
+                        "diminished-seventh" => "dim7",
+                        "half-diminished" => "m7b5",
+                        "augmented" => "aug",
+                        _ => "",
+                    };
+                    chord_symbols.push(ChordSymbolItem {
+                        offset_qn: Rational::ZERO,
+                        symbol: format!("{root_step}{acc}{suffix}"),
+                    });
+                }
+            }
+            let mut hairpins = Vec::new();
+            if meas_body.contains("<wedge") && meas_body.contains("type=\"crescendo\"") {
+                hairpins.push(Hairpin::CrescendoStart);
+            }
+            if meas_body.contains("<wedge") && meas_body.contains("type=\"diminuendo\"") {
+                hairpins.push(Hairpin::DiminuendoStart);
+            }
+            if meas_body.contains("<wedge") && meas_body.contains("type=\"stop\"") {
+                hairpins.push(Hairpin::Stop);
             }
 
             let voices: Vec<Voice> = voice_items
@@ -734,6 +819,11 @@ pub fn decode_musicxml_score(xml: &str) -> Result<Score, IoError> {
                 attributes: attr_opt,
                 voices,
                 barline,
+                repeat_start,
+                volta,
+                navigation: Vec::new(),
+                chord_symbols,
+                hairpins,
             });
         }
 
@@ -892,6 +982,63 @@ pub fn encode_musicxml_score(score: &Score) -> String {
                     }
                 }
                 prev_voice_divs = voice_total_divs;
+            }
+
+            if meas.repeat_start {
+                xml.push_str("      <barline location=\"left\"><repeat direction=\"forward\"/></barline>\n");
+            }
+            if let Some(v) = meas.volta {
+                xml.push_str(&format!(
+                    "      <barline location=\"left\"><ending number=\"{v}\" type=\"start\"/></barline>\n"
+                ));
+            }
+            for cs in &meas.chord_symbols {
+                let sym = cs.symbol.trim();
+                if let Some(first) = sym.chars().next() {
+                    if first.is_ascii_alphabetic() {
+                        let rest = &sym[first.len_utf8()..];
+                        let (alter_xml, kind_rest) = if let Some(r) = rest.strip_prefix('#') {
+                            ("<root-alter>1</root-alter>", r)
+                        } else if let Some(r) = rest.strip_prefix('b') {
+                            ("<root-alter>-1</root-alter>", r)
+                        } else {
+                            ("", rest)
+                        };
+                        let kind = if kind_rest.starts_with("maj7") {
+                            "major-seventh"
+                        } else if kind_rest.starts_with("m7b5") {
+                            "half-diminished"
+                        } else if kind_rest.starts_with("m7") {
+                            "minor-seventh"
+                        } else if kind_rest.starts_with("dim7") {
+                            "diminished-seventh"
+                        } else if kind_rest.starts_with("dim") {
+                            "diminished"
+                        } else if kind_rest.starts_with("aug") {
+                            "augmented"
+                        } else if kind_rest.starts_with('m') {
+                            "minor"
+                        } else if kind_rest.starts_with('7') {
+                            "dominant"
+                        } else {
+                            "major"
+                        };
+                        xml.push_str(&format!(
+                            "      <harmony><root><root-step>{}</root-step>{alter_xml}</root><kind>{kind}</kind></harmony>\n",
+                            first.to_ascii_uppercase()
+                        ));
+                    }
+                }
+            }
+            for hp in &meas.hairpins {
+                let wtype = match hp {
+                    Hairpin::CrescendoStart => "crescendo",
+                    Hairpin::DiminuendoStart => "diminuendo",
+                    Hairpin::Stop => "stop",
+                };
+                xml.push_str(&format!(
+                    "      <direction><direction-type><wedge type=\"{wtype}\"/></direction-type></direction>\n"
+                ));
             }
 
             match meas.barline {

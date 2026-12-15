@@ -3,8 +3,10 @@
 
 #![forbid(unsafe_code)]
 
+pub mod abc;
 pub mod kern;
 pub mod lilypond;
+pub mod mei;
 pub mod midi;
 pub mod midi2;
 pub mod mts;
@@ -31,8 +33,10 @@ pub enum IoError {
     Io(#[from] std::io::Error),
 }
 
+pub use abc::{decode_abc, encode_abc, DecodedAbc};
 pub use kern::{decode_kern, decode_kern_score, encode_kern, pitch_to_kern, DecodedKern};
 pub use lilypond::{encode_lilypond, pitch_to_lilypond};
+pub use mei::{decode_mei, encode_mei_score, DecodedMei};
 pub use midi::{
     apply_swing_qn, decode_midi_bytes, decode_midi_pitched, decode_midi_spelled, encode_midi_bytes,
     encode_mpe_midi_bytes, MidiOptions, MpeOptions, NoteEvent,

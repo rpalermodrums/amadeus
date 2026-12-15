@@ -1,6 +1,6 @@
 [package]
 name = "amadeus-plug"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["Ryan Palermo <ryan@ryanpalermo.dev>"]
@@ -16,3 +16,6 @@ crate-type = ["cdylib", "lib"]
 amadeus-core = { path = "../amadeus-core" }
 amadeus-io = { path = "../amadeus-io" }
 nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

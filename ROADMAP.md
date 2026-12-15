@@ -42,10 +42,10 @@
 ## Horizon 4 (`v0.4.0`–`v0.5.0`) — The Living Instrument, Visual DAW Plugins & Structural Musicology
 > Full cross-repo wave plan: [`../barry/docs/roadmap-horizons-4-5.md`](../barry/docs/roadmap-horizons-4-5.md)
 
-- [ ] **Wave 4A (`v0.4.0`)**: 6-bus multi-timbral real-time ensemble `amadeus-worklet` v2 (`<64 KB`, `0` imports: Rhodes, Piano, Waveguide Upright Bass, Brush/Ride Jazz Drums, Hollowbody Guitar, Brass/Reed Formant) + sub-10ms beat-lookahead streaming scheduler
-- [ ] **Wave 4B (`v0.4.0`)**: Polyphonic MIDI + CQT Chromagram Voicing X-Ray Coach, independent LH/RH two-handed solo/trio piano & two-feel/pedal bass, and multi-chorus `MotifMemory` thematic development in `barry`
-- [ ] **Wave 4C (`v0.5.0`)**: Hierarchical GTTM Time-Span / Prolongational & Schenkerian structural reduction (`amadeus-core::reduction`) + `amadeus-score` v2 (repeats/voltas, nested tuplets, slurs/hairpins) + `.abc` & `.mei` codecs
-- [ ] **Wave 4D (`v0.5.0`)**: 60 FPS embedded vector GUIs for `amadeus-plug` & `barry-plug`, live ODDSound `MTS-ESP` IPC Master broadcaster, and cross-platform macOS/Linux/Windows plugin CI artifacts
+- [x] **Wave 4A (`v0.4.0`)**: 6-bus multi-timbral real-time ensemble `amadeus-worklet` v2 (`<64 KB`, `0` imports: Rhodes, Piano, Waveguide Upright Bass, Brush/Ride Jazz Drums, Hollowbody Guitar, Brass/Reed Formant) + sub-10ms beat-lookahead streaming scheduler
+- [x] **Wave 4B (`v0.4.0`)**: Polyphonic MIDI + CQT Chromagram Voicing X-Ray Coach, independent LH/RH two-handed solo/trio piano & two-feel/pedal bass, and multi-chorus `MotifMemory` thematic development in `barry`
+- [x] **Wave 4C (`v0.5.0`)**: Hierarchical GTTM Time-Span / Prolongational & Schenkerian structural reduction (`amadeus-core::reduction`) + `amadeus-score` v2 (`Score::unroll_repeats`, voltas, D.C./D.S. al Coda, tuplets, slurs/hairpins, lyrics, chord symbols) + zero-dep `.abc` & `.mei` 5.0 codecs
+- [x] **Wave 4D (`v0.5.0`)**: Native `nih_plug::editor::Editor` lock-free GUI (`amadeus-plug`: Tonnetz + Chew 3D Spiral Array + RGBA/SVG renderer), live runtime `dlopen` ODDSound `MTS-ESP` IPC Master broadcaster (`mts_master.rs`), and cross-platform macOS/Linux/Windows plugin CI (`.github/workflows/plugins.yml`)
 
 ## Horizon 5 (`v0.6.0` → `v1.0.0`) — Agentic MCP, Constrained Neural Sidecars, Collaborative Jam & `1.0`
 - [ ] **Wave 5A (`v0.6.0`)**: `amadeus-mcp` & `barry-mcp` Model Context Protocol servers for zero-hallucination AI music verification, arrangement & engraving

@@ -6,26 +6,29 @@ use amadeus_audio::{
 };
 use amadeus_core::{
     analyze_chord_in_key as core_analyze_chord,
+    analyze_gttm_chord_reduction as core_gttm_chord_reduction,
     analyze_spiral_tension_chords as core_spiral_tension_chords,
     analyze_voice_leading as core_analyze_vl, compare_tunings as core_compare_tunings,
     detect_chords as core_detect_chords, find_key as core_find_key,
     find_key_with_profile as core_find_key_with_profile,
     neo_riemannian_shortest_path as core_neo_riemannian_path, parse_figured_bass_line,
-    realize_figured_bass as core_realize_fb, separate_voices_vosa as core_separate_vosa,
-    solve_species_counterpoint as core_solve_cp, spell_midi_notes as core_spell_midi,
-    voice_lead_progression as core_voice_lead, Chord as CoreChord, CounterpointPosition, Dialect,
-    EqualTemperament, FiveLimitJI, Fretboard, Interval as CoreInterval, Key as CoreKey, KeyProfile,
-    Meter, PCSet, Pitch as CorePitch, Ps13Config, Pythagorean, QuarterCommaMeantone, Rational,
-    RomanNumeral, Scale as CoreScale, SpeciesKind, SpelledEdo, SpellingPreference, SymbolStyle,
-    TimedEvent, Timeline, ToneRow, VoiceLeadConfig, Voicing as CoreVoicing, VoicingStyle,
-    WellTemperament,
+    realize_figured_bass as core_realize_fb, reduce_at_threshold as core_reduce_at_threshold,
+    separate_voices_vosa as core_separate_vosa, solve_species_counterpoint as core_solve_cp,
+    spell_midi_notes as core_spell_midi, voice_lead_progression as core_voice_lead,
+    Chord as CoreChord, CounterpointPosition, Dialect, EqualTemperament, FiveLimitJI, Fretboard,
+    Interval as CoreInterval, Key as CoreKey, KeyProfile, Meter, PCSet, Pitch as CorePitch,
+    Ps13Config, Pythagorean, QuarterCommaMeantone, Rational, RomanNumeral, Scale as CoreScale,
+    SpeciesKind, SpelledEdo, SpellingPreference, SymbolStyle, TimedEvent, Timeline, ToneRow,
+    VoiceLeadConfig, Voicing as CoreVoicing, VoicingStyle, WellTemperament,
 };
 use amadeus_io::{
-    decode_kern as core_decode_kern, decode_midi2_clip_bytes,
-    decode_midi_spelled as core_decode_midi_spelled, decode_musicxml as core_decode_musicxml,
-    decode_musicxml_score, decode_romantext as core_decode_romantext, encode_lilypond,
-    encode_midi2_hz_clip_bytes, encode_midi_bytes, encode_musicxml, encode_musicxml_score,
-    encode_wav_bytes, Midi2Options, MidiOptions, MtsTuningTable,
+    decode_abc as core_decode_abc, decode_kern as core_decode_kern, decode_mei as core_decode_mei,
+    decode_midi2_clip_bytes, decode_midi_spelled as core_decode_midi_spelled,
+    decode_musicxml as core_decode_musicxml, decode_musicxml_score,
+    decode_romantext as core_decode_romantext, encode_abc as core_encode_abc, encode_lilypond,
+    encode_mei_score as core_encode_mei_score, encode_midi2_hz_clip_bytes, encode_midi_bytes,
+    encode_musicxml, encode_musicxml_score, encode_wav_bytes, Midi2Options, MidiOptions,
+    MtsTuningTable,
 };
 use amadeus_score::Score;
 use amadeus_xenharmonic::{
@@ -1164,6 +1167,62 @@ pub fn decode_midi2_clip(bytes: &[u8]) -> PyResult<DecodedMidi2Tuple> {
     Ok((dec.ppq, dec.bpm, notes))
 }
 
+#[pyfunction]
+#[pyo3(signature = (symbols, key_str="C major", threshold=0.40))]
+pub fn reduce_chords_gttm(
+    symbols: Vec<String>,
+    key_str: &str,
+    threshold: f64,
+) -> PyResult<String> {
+    let key: CoreKey = key_str.parse().map_err(to_py_err)?;
+    let chords: Vec<(Rational, Rational, CoreChord)> = symbols
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let c: CoreChord = s.parse().map_err(to_py_err)?;
+            Ok((Rational::from_int((i as i64) * 2), Rational::from_int(2), c))
+        })
+        .collect::<PyResult<_>>()?;
+    let report = core_gttm_chord_reduction(&chords, &key, Meter::COMMON);
+    let reduced = core_reduce_at_threshold(&report, threshold);
+    serde_json::to_string(&serde_json::json!({
+        "report": report,
+        "reduced": reduced,
+    }))
+    .map_err(to_py_err)
+}
+
+#[pyfunction]
+pub fn decode_abc(text: &str) -> PyResult<String> {
+    let dec = core_decode_abc(text).map_err(to_py_err)?;
+    serde_json::to_string(&dec.score).map_err(to_py_err)
+}
+
+#[pyfunction]
+pub fn encode_abc(score_json: &str) -> PyResult<String> {
+    let score: Score = serde_json::from_str(score_json).map_err(to_py_err)?;
+    Ok(core_encode_abc(&score))
+}
+
+#[pyfunction]
+pub fn decode_mei(xml: &str) -> PyResult<String> {
+    let dec = core_decode_mei(xml).map_err(to_py_err)?;
+    serde_json::to_string(&dec.score).map_err(to_py_err)
+}
+
+#[pyfunction]
+pub fn encode_mei(score_json: &str) -> PyResult<String> {
+    let score: Score = serde_json::from_str(score_json).map_err(to_py_err)?;
+    Ok(core_encode_mei_score(&score))
+}
+
+#[pyfunction]
+pub fn unroll_score_repeats(score_json: &str) -> PyResult<String> {
+    let score: Score = serde_json::from_str(score_json).map_err(to_py_err)?;
+    let unrolled = score.unroll_repeats();
+    serde_json::to_string(&unrolled).map_err(to_py_err)
+}
+
 /// Register all `amadeus` classes and functions onto any PyO3 module (reusable by `barry-py`!).
 pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyInterval>()?;
@@ -1203,6 +1262,12 @@ pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(check_regular_temperament_comma, m)?)?;
     m.add_function(wrap_pyfunction!(encode_midi2_hz_clip, m)?)?;
     m.add_function(wrap_pyfunction!(decode_midi2_clip, m)?)?;
+    m.add_function(wrap_pyfunction!(reduce_chords_gttm, m)?)?;
+    m.add_function(wrap_pyfunction!(decode_abc, m)?)?;
+    m.add_function(wrap_pyfunction!(encode_abc, m)?)?;
+    m.add_function(wrap_pyfunction!(decode_mei, m)?)?;
+    m.add_function(wrap_pyfunction!(encode_mei, m)?)?;
+    m.add_function(wrap_pyfunction!(unroll_score_repeats, m)?)?;
     Ok(())
 }
 

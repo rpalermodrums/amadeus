@@ -340,6 +340,93 @@
         <button id="sf2PlayBtn" class="btn-gold" disabled>▶ Play Through Loaded .sf2</button>
       </div>
     </section>
+
+    <!-- LAB 7: GTTM / Schenkerian Structural Reduction & ABC / MEI 5.0 Score Converter -->
+    <div class="grid-2">
+      <section class="card">
+        <div class="row" style="justify-content:space-between">
+          <h2>🌳 GTTM &amp; Schenkerian Structural Reduction</h2>
+          <span class="pill sky" id="gttmStatsPill">Ready</span>
+        </div>
+        <p class="sub">Slide from <strong>100% Surface</strong> down to <strong>15% Background (<em>Ursatz</em>)</strong> to extract the descending <em>Urlinie</em> (<code>^5–^4–^3–^2–^1</code> / <code>^3–^2–^1</code>), <em>Bassbrechung</em> (<code>I–V–I</code>), and GTTM prolongation branches.</p>
+        <div class="row">
+          <select id="gttmPresetSel" style="flex:1">
+            <option value="C major|Cmaj7 Am7 Dm7 G7 Em7 A7 Dm7 G7 Cmaj7" selected>Jazz Standard Turnaround (9 chords, C major)</option>
+            <option value="C major|G4 A4 G4 F#4 F4 E4 D4 E4 F4 D4 B3 C4">Florid Melody with ^5→^1 Urlinie (12 notes, C major)</option>
+            <option value="G major|Gmaj7 Em7 Am7 D7 Bm7 E7 Am7 D7 Gmaj7">Classical Circle Progression (9 chords, G major)</option>
+          </select>
+          <button id="gttmPlayBtn" class="btn-gold">⚡ Audition Skeleton</button>
+        </div>
+        <div class="row">
+          <label style="font-size:0.78rem; color:var(--muted); display:flex; align-items:center; gap:8px; flex:1">
+            Structural Depth:
+            <input id="gttmDepthSlider" type="range" min="15" max="100" value="45" step="5" style="flex:1" />
+            <strong id="gttmDepthLabel" style="color:var(--text); min-width:96px">45% Middleground</strong>
+          </label>
+        </div>
+        <div class="svg-box" id="gttmSvgBox" style="padding:8px"></div>
+        <div class="sub" id="gttmDetail"></div>
+      </section>
+
+      <section class="card">
+        <div class="row" style="justify-content:space-between">
+          <h2>📜 Zero-Dep <code>.abc</code> &amp; <code>.mei</code> 5.0 Codec + Repeat Unroller</h2>
+          <span class="pill mint" id="abcMeiStatsPill">amadeus-score v2</span>
+        </div>
+        <p class="sub">Parse <strong>ABC 2.1</strong> (with <code>|:</code> <code>[1</code> <code>[2</code> voltas, chords &amp; tuplets) or <strong>MEI 5.0 XML</strong> into <code>amadeus-score</code> v2, run <code>Score::unroll_repeats()</code>, and cross-convert losslessly to MusicXML / MEI / ABC.</p>
+        <div class="row">
+          <button id="loadAbcSampleBtn" class="btn-primary">📄 Sample .abc (Repeats + Voltas)</button>
+          <button id="loadMeiSampleBtn" class="btn-primary">📜 Sample .mei 5.0</button>
+        </div>
+        <textarea id="abcMeiInput" rows="5" style="width:100%; background:#0a0e19; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px; font-family:ui-monospace,SFMono-Regular,monospace; font-size:0.74rem"></textarea>
+        <div class="row">
+          <button id="parseAbcBtn" class="btn-gold">Parse ABC → Unroll + MEI</button>
+          <button id="parseMeiBtn" class="btn-gold">Parse MEI → MusicXML + ABC</button>
+        </div>
+        <pre id="abcMeiOut" style="margin:0; max-height:125px; overflow:auto; background:#0a0e19; border:1px solid var(--border); border-radius:8px; padding:8px; font-size:0.7rem; color:#93c5fd"></pre>
+      </section>
+    </div>
+
+    <!-- LAB 8: Native CLAP / VST3 Plugin GUI Live Preview (amadeus-plug v0.5.0) -->
+    <section class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2>🎛️ Native <code>amadeus-plug</code> (CLAP / VST3) Embedded GUI &amp; Live <code>MTS-ESP</code> Preview</h2>
+        <span class="pill gold">v0.5.0 · Neo-Riemannian Tonnetz + Chew 3D Spiral Array + MTS-ESP</span>
+      </div>
+      <div class="row">
+        <select id="plugModeSel">
+          <option value="Diatonic Triad">Diatonic Triad</option>
+          <option value="Rootless Jazz 7th" selected>Rootless Jazz 7th</option>
+          <option value="Neo-Riemannian P">Neo-Riemannian P</option>
+          <option value="Neo-Riemannian L">Neo-Riemannian L</option>
+          <option value="Neo-Riemannian R">Neo-Riemannian R</option>
+          <option value="Microtonal MPE">Microtonal MPE</option>
+        </select>
+        <select id="plugKeySel">
+          <option value="C major" selected>C major</option>
+          <option value="F major">F major</option>
+          <option value="G major">G major</option>
+          <option value="Eb major">Eb major</option>
+          <option value="A minor">A minor</option>
+        </select>
+        <select id="plugTuningSel">
+          <option value="5-Limit JI" selected>5-Limit JI</option>
+          <option value="QC Meantone">QC Meantone</option>
+          <option value="31-EDO">31-EDO</option>
+          <option value="19-EDO">19-EDO</option>
+          <option value="Werckmeister III">Werckmeister III</option>
+          <option value="12-TET">12-TET</option>
+        </select>
+        <label style="font-size:0.78rem; color:var(--muted); display:flex; align-items:center; gap:5px">
+          <input type="checkbox" id="plugMtsChk" checked /> MTS-ESP Master Active
+        </label>
+        <button class="btn-primary" data-plug-chord="60,64,67,71">Cmaj7</button>
+        <button class="btn-primary" data-plug-chord="55,59,62,65,68">G7b9</button>
+        <button class="btn-primary" data-plug-chord="58,62,65,69">Bbmaj7</button>
+        <button class="btn-primary" data-plug-chord="54,57,60,63">F#dim7</button>
+      </div>
+      <div class="svg-box" id="plugGuiSvgBox" style="padding:10px; display:flex; justify-content:center"></div>
+    </section>
   </main>
 
   <script type="module">
@@ -349,12 +436,16 @@
       cantusFirmi,
       compareTunings,
       counterpointToMusicXml,
+      decodeAbc,
+      decodeMei,
       encodeOscTension,
       exportMidi2ClipHz,
       exportMtsSysex,
       generateCpsSet,
       generateMosScale,
+      reduceTimelineGttm,
       regularTemperaments,
+      renderAmadeusPlugGuiSvg,
       renderProgressionSf2Pcm,
       renderTunedPitchesPcm,
       renderVoiceLedPcm,
@@ -1174,6 +1265,139 @@
         sf2Status.textContent = `⚠ SF2 render error: ${err}`;
       }
     };
+
+    // -------------------------------------------------------------------------
+    // LAB 7A: GTTM & Schenkerian Structural Reduction Workbench
+    // -------------------------------------------------------------------------
+    const gttmPresetSel = document.getElementById("gttmPresetSel");
+    const gttmDepthSlider = document.getElementById("gttmDepthSlider");
+    const gttmDepthLabel = document.getElementById("gttmDepthLabel");
+    const gttmStatsPill = document.getElementById("gttmStatsPill");
+    const gttmSvgBox = document.getElementById("gttmSvgBox");
+    const gttmDetail = document.getElementById("gttmDetail");
+    let lastGttmReduced = null;
+
+    function runGttmReduction() {
+      const [keyStr, payload] = gttmPresetSel.value.split("|");
+      const pct = Number(gttmDepthSlider.value || 45);
+      const tier = pct >= 85 ? "Surface" : pct >= 40 ? "Middleground" : "Ursatz";
+      gttmDepthLabel.textContent = `${pct}% ${tier}`;
+      try {
+        const res = reduceTimelineGttm(payload, keyStr, pct / 100);
+        const rep = res.report;
+        const red = res.reduced;
+        lastGttmReduced = red;
+        const retainedSet = new Set(red.retained_indices || []);
+        const urlinieStr = (rep.urlinie_degrees || []).map(d => `^${d}`).join("→");
+        gttmStatsPill.textContent = `${red.retained_events}/${red.total_events} retained (${red.compression_ratio.toFixed(1)}×) · Urlinie ${urlinieStr}`;
+
+        const nodes = rep.nodes || [];
+        const W = 520, H = 185, padL = 24, padR = 24;
+        const xAt = (i) => nodes.length <= 1 ? W / 2 : padL + (i / (nodes.length - 1)) * (W - padL - padR);
+        const yAt = (sal) => 148 - Math.max(0, Math.min(1, sal)) * 106;
+        let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-height:190px;display:block">`;
+        // Draw prolongation tree arcs
+        nodes.forEach((nd) => {
+          if (nd.parent_index !== null && nd.parent_index !== undefined && nodes[nd.parent_index]) {
+            const p = nodes[nd.parent_index];
+            const x1 = xAt(nd.index), y1 = yAt(nd.salience);
+            const x2 = xAt(p.index), y2 = yAt(p.salience);
+            const mx = (x1 + x2) / 2, my = Math.min(y1, y2) - 18;
+            const active = retainedSet.has(nd.index) && retainedSet.has(p.index);
+            svg += `<path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${active ? "#38bdf8" : "#273049"}" stroke-width="${active ? 1.8 : 1}" opacity="${active ? 0.85 : 0.45}"/>`;
+          }
+        });
+        // Draw nodes
+        nodes.forEach((nd) => {
+          const x = xAt(nd.index), y = yAt(nd.salience);
+          const kept = retainedSet.has(nd.index);
+          const col = nd.is_bassbrechung ? "#f59e0b" : nd.is_urlinie ? "#38bdf8" : kept ? "#34d399" : "#475569";
+          const label = nd.chord_symbol || nd.pitch_name;
+          svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${kept ? 6 : 3.5}" fill="${col}" opacity="${kept ? 1 : 0.4}" stroke="#0d111b" stroke-width="1.4"/>`;
+          svg += `<text x="${x.toFixed(1)}" y="172" text-anchor="middle" font-size="8.5" fill="${kept ? "#eef2f9" : "#64748b"}" font-weight="${kept ? 700 : 400}">${label}</text>`;
+        });
+        svg += `<text x="12" y="13" font-size="9" fill="#f59e0b" font-weight="700">● Bassbrechung (I–V–I)</text>`;
+        svg += `<text x="148" y="13" font-size="9" fill="#38bdf8" font-weight="700">● Urlinie (${urlinieStr})</text>`;
+        svg += `<text x="302" y="13" font-size="9" fill="#34d399" font-weight="700">● Retained Middleground</text>`;
+        svg += `</svg>`;
+        gttmSvgBox.innerHTML = svg;
+        gttmDetail.textContent = `Skeleton: ${(red.nodes || []).map(n => n.chord_symbol || n.pitch_name).join(" → ")}`;
+      } catch (err) {
+        gttmStatsPill.textContent = `Error: ${err}`;
+      }
+    }
+    gttmPresetSel.onchange = runGttmReduction;
+    gttmDepthSlider.oninput = runGttmReduction;
+    document.getElementById("gttmPlayBtn").onclick = () => {
+      if (!lastGttmReduced || !lastGttmReduced.nodes || !lastGttmReduced.nodes.length) return;
+      const hzList = lastGttmReduced.nodes.map(n => midiToHz(n.midi || 60));
+      playMicrotonalWorklet(hzList);
+    };
+    runGttmReduction();
+
+    // -------------------------------------------------------------------------
+    // LAB 7B: Zero-Dep ABC & MEI 5.0 Converter + Score::unroll_repeats()
+    // -------------------------------------------------------------------------
+    const abcMeiInput = document.getElementById("abcMeiInput");
+    const abcMeiOut = document.getElementById("abcMeiOut");
+    const abcMeiStatsPill = document.getElementById("abcMeiStatsPill");
+    const SAMPLE_ABC = `X:1\nT:Irish Volta Jig\nM:4/4\nL:1/4\nQ:1/4=124\nK:G\n|: "G"G B d g | [1 "D7"f e d c :| [2 "D7"f a "G"g2 |]`;
+    const SAMPLE_MEI = `<?xml version="1.0" encoding="UTF-8"?>\n<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0">\n  <meiHead><fileDesc><titleStmt><title>MEI Chorale Cadence</title></titleStmt></fileDesc></meiHead>\n  <music><body><mdiv><score>\n    <scoreDef meter.count="4" meter.unit="4" key.sig="1s"/>\n    <section>\n      <measure n="1"><staff n="1"><layer n="1">\n        <note pname="g" oct="4" dur="4"/><note pname="a" oct="4" dur="4"/>\n        <note pname="b" oct="4" dur="4"/><note pname="f" accid="s" oct="4" dur="4"/>\n      </layer></staff></measure>\n      <measure n="2"><staff n="1"><layer n="1"><note pname="g" oct="4" dur="1"/></layer></staff></measure>\n    </section>\n  </score></mdiv></body></music>\n</mei>`;
+
+    function runParseAbc() {
+      try {
+        const res = decodeAbc(abcMeiInput.value);
+        abcMeiStatsPill.textContent = `ABC "${res.title}" · ${res.measure_count} bars → ${res.unrolled_measure_count} unrolled · ${res.note_count} notes`;
+        abcMeiOut.textContent = res.mei;
+      } catch (err) {
+        abcMeiStatsPill.textContent = `ABC Error: ${err}`;
+      }
+    }
+    function runParseMei() {
+      try {
+        const res = decodeMei(abcMeiInput.value);
+        abcMeiStatsPill.textContent = `MEI "${res.title}" · ${res.measure_count} bars · ${res.note_count} notes`;
+        abcMeiOut.textContent = res.abc;
+      } catch (err) {
+        abcMeiStatsPill.textContent = `MEI Error: ${err}`;
+      }
+    }
+    document.getElementById("loadAbcSampleBtn").onclick = () => { abcMeiInput.value = SAMPLE_ABC; runParseAbc(); };
+    document.getElementById("loadMeiSampleBtn").onclick = () => { abcMeiInput.value = SAMPLE_MEI; runParseMei(); };
+    document.getElementById("parseAbcBtn").onclick = runParseAbc;
+    document.getElementById("parseMeiBtn").onclick = runParseMei;
+    abcMeiInput.value = SAMPLE_ABC;
+    runParseAbc();
+
+    // -------------------------------------------------------------------------
+    // LAB 8: Native amadeus-plug CLAP / VST3 Embedded GUI SVG Preview
+    // -------------------------------------------------------------------------
+    const plugModeSel = document.getElementById("plugModeSel");
+    const plugKeySel = document.getElementById("plugKeySel");
+    const plugTuningSel = document.getElementById("plugTuningSel");
+    const plugMtsChk = document.getElementById("plugMtsChk");
+    const plugGuiSvgBox = document.getElementById("plugGuiSvgBox");
+    let plugActiveMidis = [60, 64, 67, 71];
+
+    function refreshPlugGui() {
+      const svg = renderAmadeusPlugGuiSvg(
+        plugModeSel.value,
+        plugKeySel.value,
+        plugTuningSel.value,
+        new Uint8Array(plugActiveMidis),
+        plugMtsChk.checked,
+      );
+      plugGuiSvgBox.innerHTML = svg;
+    }
+    [plugModeSel, plugKeySel, plugTuningSel, plugMtsChk].forEach(el => { el.onchange = refreshPlugGui; });
+    document.querySelectorAll("[data-plug-chord]").forEach(btn => {
+      btn.onclick = () => {
+        plugActiveMidis = btn.getAttribute("data-plug-chord").split(",").map(Number);
+        refreshPlugGui();
+        playMicrotonalWorklet(plugActiveMidis.map(midiToHz));
+      };
+    });
+    refreshPlugGui();
   </script>
 </body>
 </html>

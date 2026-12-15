@@ -132,6 +132,69 @@ pub enum Barline {
     RepeatEnd,
 }
 
+/// General rhythmic tuplet ratio (`actual` notes in the time of `normal`, e.g. `3:2`, `5:4`, `7:4`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TupletSpec {
+    pub actual: u8,
+    pub normal: u8,
+}
+
+impl TupletSpec {
+    pub const TRIPLET: Self = Self {
+        actual: 3,
+        normal: 2,
+    };
+    pub const QUINTUPLET: Self = Self {
+        actual: 5,
+        normal: 4,
+    };
+    pub const SEPTUPLET: Self = Self {
+        actual: 7,
+        normal: 4,
+    };
+
+    /// Multiplicative duration ratio (`normal / actual`, e.g. `2/3` for triplets).
+    pub fn duration_factor(self) -> Rational {
+        if self.actual == 0 || self.normal == 0 {
+            return Rational::ONE;
+        }
+        Rational::new(self.normal as i64, self.actual as i64).unwrap_or(Rational::ONE)
+    }
+}
+
+/// Phrase slur boundary attached to a note or chord.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SlurMark {
+    Start,
+    Stop,
+}
+
+/// Hairpin dynamic wedge marking inside a measure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Hairpin {
+    CrescendoStart,
+    DiminuendoStart,
+    Stop,
+}
+
+/// Form navigation jump/anchor mark attached to a measure (`D.C.`, `D.S.`, `Segno`, `Coda`, `Fine`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum NavigationMark {
+    DaCapo,
+    DalSegno,
+    Segno,
+    Coda,
+    ToCoda,
+    Fine,
+}
+
+/// Chord symbol anchored at an exact beat offset within a `Measure`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ChordSymbolItem {
+    pub offset_qn: Rational,
+    pub symbol: String,
+}
+
 /// Notation attributes introduced or changed at the start of a `Measure`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct MeasureAttributes {
@@ -199,6 +262,12 @@ pub enum ScoreItem {
         tie: Option<TieKind>,
         dynamic: Option<Dynamic>,
         articulations: Vec<Articulation>,
+        #[serde(default)]
+        tuplet: Option<TupletSpec>,
+        #[serde(default)]
+        slur: Option<SlurMark>,
+        #[serde(default)]
+        lyric: Option<String>,
     },
     Chord {
         pitches: Vec<Pitch>,
@@ -207,6 +276,12 @@ pub enum ScoreItem {
         ties: Vec<Option<TieKind>>,
         dynamic: Option<Dynamic>,
         articulations: Vec<Articulation>,
+        #[serde(default)]
+        tuplet: Option<TupletSpec>,
+        #[serde(default)]
+        slur: Option<SlurMark>,
+        #[serde(default)]
+        lyric: Option<String>,
     },
     Rest {
         duration: Rational,
@@ -237,6 +312,21 @@ pub struct Measure {
     pub attributes: Option<MeasureAttributes>,
     pub voices: Vec<Voice>,
     pub barline: Barline,
+    /// True if a forward repeat barline (`|:`) opens this measure.
+    #[serde(default)]
+    pub repeat_start: bool,
+    /// Optional volta ending bracket number (`Some(1)` = 1st ending, `Some(2)` = 2nd ending).
+    #[serde(default)]
+    pub volta: Option<u8>,
+    /// Form navigation marks (`Segno`, `Coda`, `ToCoda`, `DalSegno`, `DaCapo`, `Fine`).
+    #[serde(default)]
+    pub navigation: Vec<NavigationMark>,
+    /// Chord symbols (`<harmony>` / `"Cmaj7"`) anchored inside this measure.
+    #[serde(default)]
+    pub chord_symbols: Vec<ChordSymbolItem>,
+    /// Hairpin dynamic wedges (`crescendo`/`diminuendo`) in this measure.
+    #[serde(default)]
+    pub hairpins: Vec<Hairpin>,
 }
 
 /// An instrumental or vocal part consisting of ordered `Measure`s.
@@ -426,6 +516,9 @@ impl Score {
                                 tie: s.tie,
                                 dynamic: s.dynamic,
                                 articulations: s.articulations.clone(),
+                                tuplet: None,
+                                slur: None,
+                                lyric: None,
                             });
                         } else {
                             let dyn_val = group.iter().find_map(|s| s.dynamic);
@@ -441,6 +534,9 @@ impl Score {
                                 ties: group.iter().map(|s| s.tie).collect(),
                                 dynamic: dyn_val,
                                 articulations: arts,
+                                tuplet: None,
+                                slur: None,
+                                lyric: None,
                             });
                         }
                         cursor = (onset + dur).max(cursor);
@@ -475,6 +571,11 @@ impl Score {
                     attributes,
                     voices,
                     barline,
+                    repeat_start: false,
+                    volta: None,
+                    navigation: Vec::new(),
+                    chord_symbols: Vec::new(),
+                    hairpins: Vec::new(),
                 });
             }
 
@@ -490,6 +591,118 @@ impl Score {
             title: title.into(),
             composer: None,
             parts,
+        }
+    }
+
+    /// Unroll all repeat barlines (`RepeatStart`/`RepeatEnd`), 1st/2nd+ `volta` endings,
+    /// and form navigation jumps (`DaCapo`, `DalSegno`, `Segno`, `ToCoda`, `Coda`, `Fine`)
+    /// into a linear performance-order `Score` with sequential measure numbers `1..=N`.
+    pub fn unroll_repeats(&self) -> Self {
+        let mut out_parts = Vec::with_capacity(self.parts.len());
+
+        for part in &self.parts {
+            let ms = &part.measures;
+            if ms.is_empty() {
+                out_parts.push(part.clone());
+                continue;
+            }
+
+            let segno_idx = ms
+                .iter()
+                .position(|m| m.navigation.contains(&NavigationMark::Segno))
+                .unwrap_or(0);
+            let coda_idx = ms
+                .iter()
+                .position(|m| m.navigation.contains(&NavigationMark::Coda));
+
+            let max_steps = ms.len().saturating_mul(8).saturating_add(16);
+            let mut unrolled: Vec<Measure> = Vec::with_capacity(ms.len() * 2);
+            let mut repeat_start_idx: usize = 0;
+            let mut repeat_passes: HashMap<usize, u8> = HashMap::new();
+            let mut did_dc_or_ds = false;
+            let mut idx: usize = 0;
+
+            while idx < ms.len() && unrolled.len() < max_steps {
+                let m = &ms[idx];
+                if m.repeat_start || m.barline == Barline::RepeatStart {
+                    repeat_start_idx = idx;
+                }
+
+                // Current repeat section pass number (1-based)
+                let pass = repeat_passes.get(&repeat_start_idx).copied().unwrap_or(1);
+
+                // Volta skipping: if this measure belongs to a different ending than `pass`, skip it
+                if let Some(v) = m.volta {
+                    if v != pass {
+                        idx += 1;
+                        continue;
+                    }
+                }
+
+                // Clone measure into unrolled performance sequence (clearing repeat/volta brackets)
+                let mut cloned = m.clone();
+                cloned.number = (unrolled.len() + 1) as u32;
+                cloned.repeat_start = false;
+                cloned.volta = None;
+                cloned.navigation.clear();
+                cloned.barline = Barline::Regular;
+                if unrolled.is_empty() && cloned.attributes.is_none() {
+                    cloned.attributes = ms[0].attributes.clone();
+                }
+                unrolled.push(cloned);
+
+                // After D.C. / D.S., honor Fine and ToCoda jumps!
+                if did_dc_or_ds {
+                    if m.navigation.contains(&NavigationMark::Fine) {
+                        break;
+                    }
+                    if m.navigation.contains(&NavigationMark::ToCoda) {
+                        if let Some(ci) = coda_idx {
+                            idx = ci;
+                            continue;
+                        }
+                    }
+                }
+
+                // RepeatEnd: loop back once (pass 1 -> pass 2) unless already repeated
+                if m.barline == Barline::RepeatEnd && pass < 2 {
+                    repeat_passes.insert(repeat_start_idx, pass + 1);
+                    idx = repeat_start_idx;
+                    continue;
+                }
+
+                // DaCapo / DalSegno jump once
+                if !did_dc_or_ds && m.navigation.contains(&NavigationMark::DaCapo) {
+                    did_dc_or_ds = true;
+                    repeat_start_idx = 0;
+                    idx = 0;
+                    continue;
+                }
+                if !did_dc_or_ds && m.navigation.contains(&NavigationMark::DalSegno) {
+                    did_dc_or_ds = true;
+                    repeat_start_idx = segno_idx;
+                    idx = segno_idx;
+                    continue;
+                }
+
+                idx += 1;
+            }
+
+            if let Some(last) = unrolled.last_mut() {
+                last.barline = Barline::Final;
+            }
+            out_parts.push(Part {
+                id: part.id.clone(),
+                name: part.name.clone(),
+                instrument: part.instrument.clone(),
+                measures: unrolled,
+            });
+        }
+
+        Score {
+            title: self.title.clone(),
+            composer: self.composer.clone(),
+            parts: out_parts,
         }
     }
 
@@ -527,6 +740,7 @@ impl Score {
                                 tie,
                                 dynamic,
                                 articulations,
+                                ..
                             } => {
                                 handle_tied_note(
                                     &mut open_ties,
@@ -550,6 +764,7 @@ impl Score {
                                 ties,
                                 dynamic,
                                 articulations,
+                                ..
                             } => {
                                 for (idx, &pitch) in pitches.iter().enumerate() {
                                     let tie = ties.get(idx).copied().flatten();

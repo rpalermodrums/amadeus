@@ -14,6 +14,7 @@ pub mod instrument;
 pub mod keys;
 pub mod pcset;
 pub mod pitch;
+pub mod reduction;
 pub mod rhythm;
 pub mod scales;
 pub mod score_analysis;
@@ -47,6 +48,10 @@ pub use keys::{
 };
 pub use pcset::{CombinatorialityReport, PCSet, SetClassInfo, ToneRow};
 pub use pitch::{Interval, Pitch, SpelledPitchClass, SpellingPreference};
+pub use reduction::{
+    analyze_gttm_chord_reduction, analyze_gttm_reduction, reduce_at_threshold, ProlongationBranch,
+    ReducedTimeline, ReductionLevel, ReductionNode, ReductionReport,
+};
 pub use rhythm::{Meter, MetricPosition, Rational, TimedEvent, Timeline};
 pub use scales::{detect_scales, Scale, ScaleMatch, ScaleSpec};
 pub use score_analysis::{

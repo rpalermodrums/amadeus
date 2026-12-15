@@ -5,23 +5,24 @@ use amadeus_audio::{
     render_timeline, render_timeline_sf2, scale_to_timeline, AuditionConfig, SynthPatch,
 };
 use amadeus_core::{
-    analyze_chord_in_key, analyze_notes_full, analyze_progression_full,
-    analyze_spiral_tension, analyze_spiral_tension_chords, analyze_voice_leading,
-    apply_neo_riemannian, builtin_cantus_firmi, compare_tunings, detect_cadence, detect_chords,
-    find_key, find_key_with_profile, neo_riemannian_shortest_path, parse_figured_bass_line,
-    realize_figured_bass, separate_voices_vosa, solve_species_counterpoint, spell_midi_notes,
-    track_local_keys, voice_lead_progression, Chord, CounterpointPosition, Dialect,
-    EqualTemperament, FiveLimitJI, Fretboard, Key, KeyProfile, Meter, NeoRiemannianOp, PCSet,
-    Pitch, Ps13Config, Pythagorean, QuarterCommaMeantone, Rational, RomanNumeral, Scale,
-    SpeciesKind, SpelledEdo, SpellingPreference, SymbolStyle, TimedEvent, Timeline, ToneRow,
-    TuningSystem, VoiceLeadConfig, Voicing, VoicingStyle, WellTemperament,
+    analyze_chord_in_key, analyze_gttm_chord_reduction, analyze_gttm_reduction, analyze_notes_full,
+    analyze_progression_full, analyze_spiral_tension, analyze_spiral_tension_chords,
+    analyze_voice_leading, apply_neo_riemannian, builtin_cantus_firmi, compare_tunings,
+    detect_cadence, detect_chords, find_key, find_key_with_profile, neo_riemannian_shortest_path,
+    parse_figured_bass_line, realize_figured_bass, reduce_at_threshold, separate_voices_vosa,
+    solve_species_counterpoint, spell_midi_notes, track_local_keys, voice_lead_progression, Chord,
+    CounterpointPosition, Dialect, EqualTemperament, FiveLimitJI, Fretboard, Key, KeyProfile,
+    Meter, NeoRiemannianOp, PCSet, Pitch, Ps13Config, Pythagorean, QuarterCommaMeantone, Rational,
+    RomanNumeral, Scale, SpeciesKind, SpelledEdo, SpellingPreference, SymbolStyle, TimedEvent,
+    Timeline, ToneRow, TuningSystem, VoiceLeadConfig, Voicing, VoicingStyle, WellTemperament,
 };
 use amadeus_io::{
-    decode_kern, decode_kern_score, decode_midi2_clip_bytes, decode_midi_spelled, decode_musicxml,
-    decode_musicxml_score, decode_romantext, encode_lilypond, encode_midi2_clip_bytes,
-    encode_midi2_hz_clip_bytes, encode_midi_bytes, encode_mpe_midi_bytes, encode_musicxml,
-    encode_musicxml_score, encode_romantext, encode_wav_bytes, osc_tension_message, Midi2Options,
-    MidiOptions, MpeOptions, MtsTuningTable, NoteEvent,
+    decode_abc, decode_kern, decode_kern_score, decode_mei, decode_midi2_clip_bytes,
+    decode_midi_spelled, decode_musicxml, decode_musicxml_score, decode_romantext, encode_abc,
+    encode_lilypond, encode_mei_score, encode_midi2_clip_bytes, encode_midi2_hz_clip_bytes,
+    encode_midi_bytes, encode_mpe_midi_bytes, encode_musicxml, encode_musicxml_score,
+    encode_romantext, encode_wav_bytes, osc_tension_message, Midi2Options, MidiOptions, MpeOptions,
+    MtsTuningTable, NoteEvent,
 };
 use amadeus_score::{Score, ScoreNote};
 use amadeus_xenharmonic::{
@@ -1361,4 +1362,370 @@ pub fn export_midi2_progression_js(
 pub fn decode_midi2_clip_js(bytes: &[u8]) -> Result<JsValue, JsValue> {
     let dec = decode_midi2_clip_bytes(bytes).map_err(to_js_err)?;
     serde_wasm_bindgen::to_value(&dec).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "reduceTimelineGttm")]
+pub fn reduce_timeline_gttm_js(
+    input: &str,
+    key_str: &str,
+    threshold: f64,
+) -> Result<JsValue, JsValue> {
+    let key: Key = key_str.parse().map_err(to_js_err)?;
+    let trimmed = input.trim();
+
+    #[derive(Deserialize)]
+    struct JsonPitchEvent {
+        onset: f64,
+        duration: f64,
+        pitch: String,
+    }
+
+    let report = if trimmed.starts_with('[') {
+        let items: Vec<JsonPitchEvent> = serde_json::from_str(trimmed).map_err(to_js_err)?;
+        let mut evs = Vec::with_capacity(items.len());
+        for it in items {
+            let p: Pitch = it.pitch.parse().map_err(to_js_err)?;
+            let on = Rational::new((it.onset * 24.0).round() as i64, 24).unwrap();
+            let dur = Rational::new((it.duration.max(0.05) * 24.0).round().max(1.0) as i64, 24)
+                .unwrap();
+            evs.push(TimedEvent::new(on, dur, p));
+        }
+        analyze_gttm_reduction(&Timeline::from_events(evs), &key, Meter::COMMON)
+    } else {
+        let tokens: Vec<&str> = trimmed
+            .split(|c: char| c.is_whitespace() || c == '|' || c == ',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        if tokens.is_empty() {
+            return Err(JsValue::from_str("empty input for GTTM reduction"));
+        }
+        let all_pitches: Result<Vec<Pitch>, _> = tokens.iter().map(|s| s.parse::<Pitch>()).collect();
+        if let Ok(pitches) = all_pitches {
+            let evs: Vec<TimedEvent<Pitch>> = pitches
+                .into_iter()
+                .enumerate()
+                .map(|(i, p)| TimedEvent::new(Rational::from_int(i as i64), Rational::ONE, p))
+                .collect();
+            analyze_gttm_reduction(&Timeline::from_events(evs), &key, Meter::COMMON)
+        } else {
+            let chords: Vec<(Rational, Rational, Chord)> = tokens
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    let c: Chord = s.parse().map_err(to_js_err)?;
+                    Ok((
+                        Rational::from_int((i as i64) * 2),
+                        Rational::from_int(2),
+                        c,
+                    ))
+                })
+                .collect::<Result<_, JsValue>>()?;
+            analyze_gttm_chord_reduction(&chords, &key, Meter::COMMON)
+        }
+    };
+
+    let reduced = reduce_at_threshold(&report, threshold);
+    #[derive(Serialize)]
+    struct GttmOut {
+        report: amadeus_core::ReductionReport,
+        reduced: amadeus_core::ReducedTimeline,
+    }
+    serde_wasm_bindgen::to_value(&GttmOut { report, reduced }).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "decodeAbc")]
+pub fn decode_abc_js(text: &str) -> Result<JsValue, JsValue> {
+    let dec = decode_abc(text).map_err(to_js_err)?;
+    let unrolled = dec.unrolled_score;
+    #[derive(Serialize)]
+    struct AbcOut {
+        title: String,
+        bpm: f64,
+        key: String,
+        key_fifths: i16,
+        measure_count: usize,
+        unrolled_measure_count: usize,
+        note_count: usize,
+        score_json: String,
+        unrolled_score_json: String,
+        musicxml: String,
+        mei: String,
+    }
+    let measure_count = dec.score.parts.first().map(|p| p.measures.len()).unwrap_or(0);
+    let unrolled_measure_count = unrolled.parts.first().map(|p| p.measures.len()).unwrap_or(0);
+    let out = AbcOut {
+        title: dec.title,
+        bpm: dec.bpm,
+        key: dec.key.to_string(),
+        key_fifths: dec.key.signature_fifths(),
+        measure_count,
+        unrolled_measure_count,
+        note_count: dec.timeline.events().len(),
+        score_json: serde_json::to_string(&dec.score).map_err(to_js_err)?,
+        unrolled_score_json: serde_json::to_string(&unrolled).map_err(to_js_err)?,
+        musicxml: encode_musicxml_score(&unrolled),
+        mei: encode_mei_score(&unrolled),
+    };
+    serde_wasm_bindgen::to_value(&out).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "encodeAbc")]
+pub fn encode_abc_js(score_json: &str) -> Result<String, JsValue> {
+    let score: Score = serde_json::from_str(score_json).map_err(to_js_err)?;
+    Ok(encode_abc(&score))
+}
+
+#[wasm_bindgen(js_name = "decodeMei")]
+pub fn decode_mei_js(xml: &str) -> Result<JsValue, JsValue> {
+    let dec = decode_mei(xml).map_err(to_js_err)?;
+    let unrolled = dec.score.unroll_repeats();
+    #[derive(Serialize)]
+    struct MeiOut {
+        title: String,
+        bpm: f64,
+        key_fifths: i16,
+        measure_count: usize,
+        unrolled_measure_count: usize,
+        note_count: usize,
+        score_json: String,
+        musicxml: String,
+        abc: String,
+    }
+    let measure_count = dec.score.parts.first().map(|p| p.measures.len()).unwrap_or(0);
+    let unrolled_measure_count = unrolled.parts.first().map(|p| p.measures.len()).unwrap_or(0);
+    let out = MeiOut {
+        title: dec.title,
+        bpm: dec.bpm,
+        key_fifths: dec.key_fifths,
+        measure_count,
+        unrolled_measure_count,
+        note_count: dec.timeline.events().len(),
+        score_json: serde_json::to_string(&dec.score).map_err(to_js_err)?,
+        musicxml: encode_musicxml_score(&unrolled),
+        abc: encode_abc(&unrolled),
+    };
+    serde_wasm_bindgen::to_value(&out).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "encodeMei")]
+pub fn encode_mei_js(score_json: &str) -> Result<String, JsValue> {
+    let score: Score = serde_json::from_str(score_json).map_err(to_js_err)?;
+    Ok(encode_mei_score(&score))
+}
+
+#[wasm_bindgen(js_name = "unrollScoreRepeats")]
+pub fn unroll_score_repeats_js(score_json: &str) -> Result<String, JsValue> {
+    let score: Score = serde_json::from_str(score_json).map_err(to_js_err)?;
+    let unrolled = score.unroll_repeats();
+    serde_json::to_string(&unrolled).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "renderAmadeusPlugGuiSvg")]
+pub fn render_amadeus_plug_gui_svg_js(
+    mode_name: &str,
+    key_str: &str,
+    tuning_name: &str,
+    active_midis: Vec<u8>,
+    mts_active: bool,
+) -> Result<String, JsValue> {
+    use std::fmt::Write as _;
+
+    const PC_NAMES: [&str; 12] = [
+        "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B",
+    ];
+    const TONNETZ_GRID: [[u8; 4]; 3] = [
+        [1, 8, 3, 10],
+        [5, 0, 7, 2],
+        [9, 4, 11, 6],
+    ];
+
+    let key: Key = key_str
+        .parse()
+        .unwrap_or_else(|_| Key::major(amadeus_core::SpelledPitchClass::C));
+
+    let mut active_pcs = [false; 12];
+    let mut pitches = Vec::with_capacity(active_midis.len());
+    for &m in &active_midis {
+        active_pcs[(m % 12) as usize] = true;
+        if let Ok(p) = key
+            .spell_midi(m)
+            .or_else(|_| Pitch::from_midi(m, SpellingPreference::Neutral))
+        {
+            pitches.push(p);
+        }
+    }
+
+    let strain = if pitches.is_empty() {
+        0.0
+    } else {
+        let evs: Vec<TimedEvent<Pitch>> = pitches
+            .iter()
+            .map(|&p| TimedEvent::new(Rational::ZERO, Rational::from_int(2), p))
+            .collect();
+        analyze_spiral_tension(&Timeline::from_events(evs), &key, Rational::from_int(2))
+            .windows
+            .first()
+            .map(|w| w.tensile_strain)
+            .unwrap_or(0.0)
+    };
+
+    let strain_norm = (strain / 2.5).clamp(0.0, 1.0);
+    let bar_w = (strain_norm * 194.0).round();
+    let (strain_color, strain_verdict) = if active_midis.is_empty() {
+        ("#64748b", "Idle")
+    } else if strain < 0.75 {
+        ("#10b981", "Tonic Stable")
+    } else if strain < 1.35 {
+        ("#f59e0b", "Dynamic Tension")
+    } else {
+        ("#ef4444", "High Chromatic Strain")
+    };
+    let (mts_color, mts_label) = if mts_active {
+        ("#10b981", "MTS-ESP ACTIVE (DAW IPC)")
+    } else {
+        ("#f59e0b", "MTS-ESP STANDBY (MPE/SysEx Ready)")
+    };
+
+    let esc = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+
+    let mut svg = String::with_capacity(4096);
+    let _ = write!(
+        svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 340" width="560" height="340" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif">
+  <defs>
+    <linearGradient id="amadeusBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1020"/>
+      <stop offset="100%" stop-color="#131b2e"/>
+    </linearGradient>
+    <linearGradient id="strainGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="55%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#ef4444"/>
+    </linearGradient>
+  </defs>
+  <rect width="560" height="340" rx="12" fill="url(#amadeusBg)" stroke="#334155" stroke-width="1.5"/>
+  <rect x="0" y="0" width="560" height="46" rx="12" fill="#131b2e"/>
+  <line x1="0" y1="46" x2="560" y2="46" stroke="#d97706" stroke-width="2"/>
+  <text x="16" y="29" fill="#f8fafc" font-size="14" font-weight="700" letter-spacing="0.04em">AMADEUS PLUG</text>
+  <text x="142" y="29" fill="#94a3b8" font-size="11" font-weight="600">v0.5.0 • CLAP / VST3 MIDI-FX</text>
+  <rect x="372" y="13" width="172" height="22" rx="11" fill="#1e293b" stroke="#38bdf8" stroke-width="1"/>
+  <text x="458" y="28" text-anchor="middle" fill="#38bdf8" font-size="11" font-weight="600">{mode}</text>
+  <rect x="14" y="60" width="302" height="264" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
+  <text x="26" y="80" fill="#cbd5e1" font-size="11" font-weight="700" letter-spacing="0.06em">NEO-RIEMANNIAN TONNETZ</text>
+  <text x="304" y="80" text-anchor="end" fill="#64748b" font-size="10">P5 → • M3 ↘ • m3 ↗</text>
+"##,
+        mode = esc(mode_name),
+    );
+
+    let mut coords = [[(0.0_f32, 0.0_f32); 4]; 3];
+    for (r, row) in coords.iter_mut().enumerate() {
+        for (c, cell) in row.iter_mut().enumerate() {
+            *cell = (52.0 + (c as f32) * 66.0 + (r as f32) * 20.0, 122.0 + (r as f32) * 74.0);
+        }
+    }
+
+    for r in 0..2 {
+        for c in 0..3 {
+            let p0 = TONNETZ_GRID[r][c] as usize;
+            let p1 = TONNETZ_GRID[r][c + 1] as usize;
+            let p2 = TONNETZ_GRID[r + 1][c] as usize;
+            let p3 = TONNETZ_GRID[r + 1][c + 1] as usize;
+            if active_pcs[p0] && active_pcs[p1] && active_pcs[p2] {
+                let ((x0, y0), (x1, y1), (x2, y2)) = (coords[r][c], coords[r][c + 1], coords[r + 1][c]);
+                let _ = writeln!(svg, r##"  <polygon points="{x0:.1},{y0:.1} {x1:.1},{y1:.1} {x2:.1},{y2:.1}" fill="#38bdf8" fill-opacity="0.22" stroke="#38bdf8" stroke-width="1.2"/>"##);
+            }
+            if active_pcs[p1] && active_pcs[p2] && active_pcs[p3] {
+                let ((x1, y1), (x2, y2), (x3, y3)) = (coords[r][c + 1], coords[r + 1][c], coords[r + 1][c + 1]);
+                let _ = writeln!(svg, r##"  <polygon points="{x1:.1},{y1:.1} {x2:.1},{y2:.1} {x3:.1},{y3:.1}" fill="#f59e0b" fill-opacity="0.22" stroke="#f59e0b" stroke-width="1.2"/>"##);
+            }
+        }
+    }
+
+    for r in 0..3 {
+        for c in 0..4 {
+            let (x0, y0) = coords[r][c];
+            let a0 = active_pcs[TONNETZ_GRID[r][c] as usize];
+            if c + 1 < 4 {
+                let (x1, y1) = coords[r][c + 1];
+                let a1 = active_pcs[TONNETZ_GRID[r][c + 1] as usize];
+                let stroke = if a0 && a1 { "#38bdf8" } else { "#1e293b" };
+                let _ = writeln!(svg, r##"  <line x1="{x0:.1}" y1="{y0:.1}" x2="{x1:.1}" y2="{y1:.1}" stroke="{stroke}" stroke-width="1.5"/>"##);
+            }
+            if r + 1 < 3 {
+                let (x1, y1) = coords[r + 1][c];
+                let a1 = active_pcs[TONNETZ_GRID[r + 1][c] as usize];
+                let stroke = if a0 && a1 { "#f59e0b" } else { "#1e293b" };
+                let _ = writeln!(svg, r##"  <line x1="{x0:.1}" y1="{y0:.1}" x2="{x1:.1}" y2="{y1:.1}" stroke="{stroke}" stroke-width="1.5"/>"##);
+                if c > 0 {
+                    let (x2, y2) = coords[r + 1][c - 1];
+                    let a2 = active_pcs[TONNETZ_GRID[r + 1][c - 1] as usize];
+                    let stroke2 = if a0 && a2 { "#34d399" } else { "#1e293b" };
+                    let _ = writeln!(svg, r##"  <line x1="{x0:.1}" y1="{y0:.1}" x2="{x2:.1}" y2="{y2:.1}" stroke="{stroke2}" stroke-width="1.5"/>"##);
+                }
+            }
+        }
+    }
+
+    for r in 0..3 {
+        for c in 0..4 {
+            let (x, y) = coords[r][c];
+            let pc = TONNETZ_GRID[r][c] as usize;
+            let active = active_pcs[pc];
+            let (fill, stroke, text_fill) = if active {
+                ("#0ea5e9", "#f8fafc", "#ffffff")
+            } else {
+                ("#1e293b", "#475569", "#94a3b8")
+            };
+            let _ = writeln!(
+                svg,
+                r##"  <circle cx="{x:.1}" cy="{y:.1}" r="16" fill="{fill}" stroke="{stroke}" stroke-width="1.6"/>
+  <text x="{x:.1}" y="{ty:.1}" text-anchor="middle" fill="{text_fill}" font-size="11" font-weight="700">{label}</text>"##,
+                ty = y + 4.0,
+                label = PC_NAMES[pc],
+            );
+        }
+    }
+
+    let active_list = if active_midis.is_empty() {
+        "No notes held".to_string()
+    } else {
+        active_midis
+            .iter()
+            .take(6)
+            .map(|&m| format!("{}{}", PC_NAMES[(m % 12) as usize], (m as i32 / 12) - 1))
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
+
+    let _ = write!(
+        svg,
+        r##"  <rect x="328" y="60" width="218" height="124" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
+  <text x="340" y="80" fill="#cbd5e1" font-size="11" font-weight="700" letter-spacing="0.06em">CHEW 3D SPIRAL ARRAY</text>
+  <text x="340" y="99" fill="#94a3b8" font-size="10">Tensile Strain vs. {key_disp}</text>
+  <text x="534" y="99" text-anchor="end" fill="{strain_color}" font-size="13" font-weight="700">{strain:.2}</text>
+  <rect x="340" y="109" width="194" height="14" rx="7" fill="#1e293b"/>
+  <rect x="340" y="109" width="{bar_w:.0}" height="14" rx="7" fill="url(#strainGrad)"/>
+  <text x="340" y="140" fill="{strain_color}" font-size="11" font-weight="600">{strain_verdict}</text>
+  <text x="340" y="166" fill="#64748b" font-size="10">Active: <tspan fill="#e2e8f0" font-weight="600">{active_list}</tspan></text>
+
+  <rect x="328" y="196" width="218" height="128" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
+  <text x="340" y="216" fill="#cbd5e1" font-size="11" font-weight="700" letter-spacing="0.06em">TUNING &amp; MTS-ESP IPC</text>
+  <text x="340" y="238" fill="#94a3b8" font-size="11">Key: <tspan fill="#f8fafc" font-weight="700">{key_disp}</tspan></text>
+  <text x="340" y="256" fill="#94a3b8" font-size="11">Temperament: <tspan fill="#fbbf24" font-weight="700">{tuning}</tspan></text>
+  <text x="340" y="274" fill="#94a3b8" font-size="11">MPE Bend Range: <tspan fill="#38bdf8" font-weight="700">±48 st</tspan></text>
+  <circle cx="347" cy="298" r="5" fill="{mts_color}"/>
+  <text x="358" y="302" fill="{mts_color}" font-size="10" font-weight="700">{mts_label}</text>
+</svg>"##,
+        key_disp = esc(&key.to_string()),
+        tuning = esc(tuning_name),
+        active_list = esc(&active_list),
+    );
+
+    Ok(svg)
 }

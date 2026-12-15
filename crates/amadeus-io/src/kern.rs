@@ -544,6 +544,11 @@ pub fn decode_kern_score(text: &str) -> Result<Score, IoError> {
                     items,
                 }],
                 barline,
+                repeat_start: false,
+                volta: None,
+                navigation: Vec::new(),
+                chord_symbols: Vec::new(),
+                hairpins: Vec::new(),
             });
             self.cur_measure_num += 1;
             self.has_started_measure = false;
@@ -744,6 +749,9 @@ pub fn decode_kern_score(text: &str) -> Result<Score, IoError> {
                         tie: ties[0],
                         dynamic: None,
                         articulations: Vec::new(),
+                        tuplet: None,
+                        slur: None,
+                        lyric: None,
                     });
                 } else {
                     b.cur_items.push(ScoreItem::Chord {
@@ -753,6 +761,9 @@ pub fn decode_kern_score(text: &str) -> Result<Score, IoError> {
                         ties,
                         dynamic: None,
                         articulations: Vec::new(),
+                        tuplet: None,
+                        slur: None,
+                        lyric: None,
                     });
                 }
             }
