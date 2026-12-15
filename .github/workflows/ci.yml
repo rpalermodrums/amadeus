@@ -1,23 +1,66 @@
-name: CI
+name: CI (Rust + WASM/TS + Python)
 
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
 
 jobs:
-  rust-and-wasm:
+  rust:
+    name: Rust Workspace (Test & Check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ALSA development libraries (rodio)
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check all workspace targets
+        run: cargo check --workspace --all-targets
+      - name: Run full workspace test suite
+        run: cargo test --workspace
+
+  wasm-ts:
+    name: WebAssembly + TypeScript SDK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-      - name: Install Linux ALSA headers for rodio/cpal
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
-      - name: Test workspace
-        run: cargo test --workspace
-      - name: Verify WASM target
-        run: cargo check --target wasm32-unknown-unknown -p amadeus-wasm
-      - name: Verify SF2 feature
-        run: cargo check -p amadeus-audio --no-default-features --features sf2
+      - uses: Swatinem/rust-cache@v2
+      - uses: jetli/wasm-pack-action@v0.4.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build amadeus-wasm (web target)
+        run: wasm-pack build crates/amadeus-wasm --target web --out-dir packages/amadeus-ts/pkg
+      - name: Install TypeScript devDependencies & type-check
+        working-directory: packages/amadeus-ts
+        run: |
+          npm install --no-audit --no-fund
+          npx tsc --noEmit -p tsconfig.json
+
+  python:
+    name: Python Bindings (PyO3 abi3-py311)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ALSA development libraries (rodio)
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/amadeus-py
+      - name: Check amadeus-py crate
+        env:
+          PYO3_PYTHON: ${{ steps.setup-python.outputs.python-path }}
+        run: cargo check --manifest-path crates/amadeus-py/Cargo.toml

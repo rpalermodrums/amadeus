@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/amadeus-core",
+    "crates/amadeus-score",
     "crates/amadeus-io",
     "crates/amadeus-audio",
     "crates/amadeus-cli",
@@ -33,5 +34,6 @@ wasm-bindgen = "0.2"
 serde-wasm-bindgen = "0.6"
 js-sys = "0.3"
 amadeus-core = { path = "crates/amadeus-core" }
+amadeus-score = { path = "crates/amadeus-score" }
 amadeus-io = { path = "crates/amadeus-io" }
 amadeus-audio = { path = "crates/amadeus-audio" }

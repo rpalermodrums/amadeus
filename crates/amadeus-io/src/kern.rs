@@ -6,6 +6,9 @@
 use std::collections::HashMap;
 
 use amadeus_core::{Meter, Pitch, Rational, SpelledPitchClass, TimedEvent, Timeline};
+use amadeus_score::{
+    Barline, Clef, Measure, MeasureAttributes, Part, Score, ScoreItem, TieKind, Voice,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{IoError, NoteEvent};
@@ -502,6 +505,283 @@ pub fn encode_kern(timeline: &Timeline<NoteEvent>, meter: Meter, key_fifths: i16
     out
 }
 
+/// Decode a Humdrum `**kern` score directly into a hierarchical `amadeus_score::Score`
+/// (`Part` per `**kern` spine, `Measure` per barline, `ScoreItem::Note`/`Chord`/`Rest`
+/// with exact `TieKind` and `MeasureAttributes`).
+pub fn decode_kern_score(text: &str) -> Result<Score, IoError> {
+    let mut title = String::from("Untitled Kern");
+    let mut composer: Option<String> = None;
+    let mut bpm = 120.0_f64;
+    let mut meter = Meter::COMMON;
+    let mut key_fifths: i16 = 0;
+
+    struct PartBuilder {
+        id: String,
+        name: String,
+        clef: Clef,
+        measures: Vec<Measure>,
+        cur_items: Vec<ScoreItem>,
+        cur_measure_num: u32,
+        cur_attrs: Option<MeasureAttributes>,
+        has_started_measure: bool,
+    }
+
+    impl PartBuilder {
+        fn flush_measure(&mut self, barline: Barline) {
+            if !self.has_started_measure && self.cur_items.is_empty() {
+                return;
+            }
+            let items = std::mem::take(&mut self.cur_items);
+            let attrs = self.cur_attrs.take();
+            self.measures.push(Measure {
+                number: self.cur_measure_num,
+                attributes: attrs,
+                voices: vec![Voice {
+                    id: "1".to_string(),
+                    items,
+                }],
+                barline,
+            });
+            self.cur_measure_num += 1;
+            self.has_started_measure = false;
+        }
+    }
+
+    let mut spine_to_part: Vec<Option<usize>> = Vec::new();
+    let mut builders: Vec<PartBuilder> = Vec::new();
+    let mut pending_attrs = MeasureAttributes {
+        key_fifths: Some(0),
+        meter: Some(Meter::COMMON),
+        tempo_bpm: Some(120.0),
+        divisions: Some(24),
+        clef: None,
+    };
+    let mut attrs_dirty = true;
+
+    for raw_line in text.lines() {
+        let line = raw_line.trim_end_matches(['\r', '\n']);
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("!!!OTL:") {
+            title = rest.trim().to_string();
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("!!!COM:") {
+            composer = Some(rest.trim().to_string());
+            continue;
+        }
+        if line.starts_with('!') {
+            continue;
+        }
+
+        let cols: Vec<&str> = line.split('\t').collect();
+
+        if cols.iter().any(|c| c.starts_with("**")) {
+            spine_to_part.clear();
+            for col in &cols {
+                if *col == "**kern" {
+                    let idx = builders.len();
+                    let id = format!("P{}", idx + 1);
+                    builders.push(PartBuilder {
+                        id: id.clone(),
+                        name: format!("Spine {}", idx + 1),
+                        clef: Clef::Treble,
+                        measures: Vec::new(),
+                        cur_items: Vec::new(),
+                        cur_measure_num: 1,
+                        cur_attrs: None,
+                        has_started_measure: false,
+                    });
+                    spine_to_part.push(Some(idx));
+                } else {
+                    spine_to_part.push(None);
+                }
+            }
+            continue;
+        }
+
+        // Barlines (`=1`, `==`)
+        if cols[0].starts_with('=') {
+            let is_final = cols[0].starts_with("==");
+            let parsed_num: Option<u32> = cols[0]
+                .trim_start_matches('=')
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse()
+                .ok();
+            for b in &mut builders {
+                if b.has_started_measure || !b.cur_items.is_empty() {
+                    b.flush_measure(if is_final {
+                        Barline::Final
+                    } else {
+                        Barline::Regular
+                    });
+                }
+                if !is_final {
+                    if let Some(n) = parsed_num {
+                        b.cur_measure_num = n;
+                    }
+                    b.has_started_measure = true;
+                    if attrs_dirty {
+                        let mut ma = pending_attrs.clone();
+                        ma.clef = Some(b.clef);
+                        b.cur_attrs = Some(ma);
+                    }
+                }
+            }
+            if !is_final {
+                attrs_dirty = false;
+            }
+            continue;
+        }
+
+        // Tandem interpretations (`*k[...]`, `*M...`, `*MM...`, `*clef...`, `*-`)
+        if cols[0].starts_with('*') {
+            for (si, col) in cols.iter().enumerate() {
+                if let Some(kf) = parse_kern_keysig(col) {
+                    key_fifths = kf;
+                    pending_attrs.key_fifths = Some(kf);
+                    attrs_dirty = true;
+                } else if let Some(mm_str) = col.strip_prefix("*MM") {
+                    if let Ok(t) = mm_str.trim().parse::<f64>() {
+                        if t > 15.0 && t < 400.0 {
+                            bpm = t;
+                            pending_attrs.tempo_bpm = Some(t);
+                            attrs_dirty = true;
+                        }
+                    }
+                } else if let Some(m_str) = col.strip_prefix("*M") {
+                    if let Some((n_s, d_s)) = m_str.split_once('/') {
+                        let d_digits: String = d_s.chars().take_while(|c| c.is_ascii_digit()).collect();
+                        if let (Ok(n), Ok(d)) = (n_s.parse::<u8>(), d_digits.parse::<u8>()) {
+                            if let Ok(m) = Meter::new(n, d) {
+                                meter = m;
+                                pending_attrs.meter = Some(m);
+                                attrs_dirty = true;
+                            }
+                        }
+                    }
+                } else if let Some(clef_s) = col.strip_prefix("*clef") {
+                    if let Some(Some(pidx)) = spine_to_part.get(si) {
+                        builders[*pidx].clef = match clef_s {
+                            s if s.starts_with('F') => Clef::Bass,
+                            "C3" => Clef::Alto,
+                            "C4" => Clef::Tenor,
+                            _ => Clef::Treble,
+                        };
+                    }
+                }
+            }
+            continue;
+        }
+
+        // Data records
+        for (si, col) in cols.iter().enumerate() {
+            let Some(Some(pidx)) = spine_to_part.get(si) else {
+                continue;
+            };
+            let cell = col.trim();
+            if cell.is_empty() || cell == "." {
+                continue;
+            }
+            let b = &mut builders[*pidx];
+            if !b.has_started_measure {
+                b.has_started_measure = true;
+                if attrs_dirty || b.measures.is_empty() {
+                    let mut ma = MeasureAttributes {
+                        key_fifths: Some(key_fifths),
+                        meter: Some(meter),
+                        tempo_bpm: Some(bpm),
+                        divisions: Some(24),
+                        clef: Some(b.clef),
+                    };
+                    if let Some(prev) = b.cur_attrs.take() {
+                        ma = prev;
+                    }
+                    b.cur_attrs = Some(ma);
+                }
+            }
+
+            let mut pitches: Vec<Pitch> = Vec::new();
+            let mut ties: Vec<Option<TieKind>> = Vec::new();
+            let mut dur: Option<Rational> = None;
+
+            for subtok in cell.split_whitespace() {
+                if let Some((d, maybe_pitch, tie_start, tie_cont_or_end)) = parse_kern_subtoken(subtok)? {
+                    dur = Some(match dur {
+                        Some(prev) => prev.min(d),
+                        None => d,
+                    });
+                    if let Some(p) = maybe_pitch {
+                        let tie = if tie_start {
+                            Some(TieKind::Start)
+                        } else if subtok.contains('_') {
+                            Some(TieKind::Continue)
+                        } else if tie_cont_or_end {
+                            Some(TieKind::Stop)
+                        } else {
+                            None
+                        };
+                        pitches.push(p);
+                        ties.push(tie);
+                    }
+                }
+            }
+
+            if let Some(d) = dur {
+                if pitches.is_empty() {
+                    b.cur_items.push(ScoreItem::Rest { duration: d });
+                } else if pitches.len() == 1 {
+                    b.cur_items.push(ScoreItem::Note {
+                        pitch: pitches[0],
+                        duration: d,
+                        velocity: 86,
+                        tie: ties[0],
+                        dynamic: None,
+                        articulations: Vec::new(),
+                    });
+                } else {
+                    b.cur_items.push(ScoreItem::Chord {
+                        pitches,
+                        duration: d,
+                        velocity: 86,
+                        ties,
+                        dynamic: None,
+                        articulations: Vec::new(),
+                    });
+                }
+            }
+        }
+    }
+
+    let mut parts = Vec::with_capacity(builders.len());
+    for mut b in builders {
+        if !b.cur_items.is_empty() {
+            b.flush_measure(Barline::Final);
+        }
+        if !b.measures.is_empty() {
+            parts.push(Part {
+                id: b.id,
+                name: b.name,
+                instrument: None,
+                measures: b.measures,
+            });
+        }
+    }
+
+    if parts.is_empty() {
+        return Err(IoError::Kern("no pitched parts found in **kern score".into()));
+    }
+
+    Ok(Score {
+        title,
+        composer,
+        parts,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -567,5 +847,18 @@ mod tests {
 
         // Verify F#4 preserved exact enharmonic spelling
         assert!(dec.timeline.events().iter().any(|e| e.value.pitch.to_string() == "F#4"));
+
+        // Also verify hierarchical decode_kern_score -> ScoreTree DOM -> to_timeline() tie resolution!
+        let score = decode_kern_score(chorale).unwrap();
+        assert_eq!(score.parts.len(), 4);
+        assert_eq!(score.parts[0].measures.len(), 2);
+        assert_eq!(score.parts[0].measures[1].barline, Barline::Final);
+        let tl = score.to_timeline();
+        let score_tied_g = tl
+            .events()
+            .iter()
+            .find(|e| e.value.pitch.to_string() == "G3" && e.onset == Rational::from_int(2))
+            .expect("Score::to_timeline must resolve tied G3 across barline");
+        assert_eq!(score_tied_g.duration, Rational::from_int(4));
     }
 }

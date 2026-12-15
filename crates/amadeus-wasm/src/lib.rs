@@ -9,16 +9,18 @@ use amadeus_core::{
     apply_neo_riemannian, builtin_cantus_firmi, compare_tunings, detect_cadence, detect_chords,
     find_key, find_key_with_profile, neo_riemannian_shortest_path, parse_figured_bass_line,
     realize_figured_bass, solve_species_counterpoint, spell_midi_notes, track_local_keys,
-    voice_lead_progression, Chord, CounterpointPosition, EqualTemperament, FiveLimitJI, Fretboard,
-    Key, KeyProfile, Meter, NeoRiemannianOp, PCSet, Pitch, Ps13Config, Pythagorean,
-    QuarterCommaMeantone, Rational, Scale, SpeciesKind, SpelledEdo, SymbolStyle, TimedEvent,
-    Timeline, ToneRow, TuningSystem, VoiceLeadConfig, Voicing, VoicingStyle, WellTemperament,
+    voice_lead_progression, Chord, CounterpointPosition, Dialect, EqualTemperament, FiveLimitJI,
+    Fretboard, Key, KeyProfile, Meter, NeoRiemannianOp, PCSet, Pitch, Ps13Config, Pythagorean,
+    QuarterCommaMeantone, Rational, RomanNumeral, Scale, SpeciesKind, SpelledEdo, SymbolStyle,
+    TimedEvent, Timeline, ToneRow, TuningSystem, VoiceLeadConfig, Voicing, VoicingStyle,
+    WellTemperament,
 };
 use amadeus_io::{
-    decode_kern, decode_midi_spelled, decode_musicxml, decode_romantext, encode_lilypond,
-    encode_midi_bytes, encode_mpe_midi_bytes, encode_musicxml, encode_romantext, encode_wav_bytes,
-    MidiOptions, MpeOptions, NoteEvent,
+    decode_kern, decode_kern_score, decode_midi_spelled, decode_musicxml, decode_musicxml_score,
+    decode_romantext, encode_lilypond, encode_midi_bytes, encode_mpe_midi_bytes, encode_musicxml,
+    encode_musicxml_score, encode_romantext, encode_wav_bytes, MidiOptions, MpeOptions, NoteEvent,
 };
+use amadeus_score::Score;
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -855,4 +857,63 @@ pub fn encode_mpe_midi_js(
     let bytes = encode_mpe_midi_bytes(&Timeline::from_events(evs), tuning_box.as_ref(), &opts)
         .map_err(to_js_err)?;
     Ok(js_sys::Uint8Array::from(bytes.as_slice()))
+}
+
+#[wasm_bindgen(js_name = "musicXmlToScoreJson")]
+pub fn musicxml_to_score_json_js(xml: &str) -> Result<JsValue, JsValue> {
+    let score = decode_musicxml_score(xml).map_err(to_js_err)?;
+    serde_wasm_bindgen::to_value(&score).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "scoreJsonToMusicXml")]
+pub fn score_json_to_musicxml_js(score_val: JsValue) -> Result<String, JsValue> {
+    let score: Score = serde_wasm_bindgen::from_value(score_val).map_err(to_js_err)?;
+    Ok(encode_musicxml_score(&score))
+}
+
+#[wasm_bindgen(js_name = "kernToScoreJson")]
+pub fn kern_to_score_json_js(text: &str) -> Result<JsValue, JsValue> {
+    let score = decode_kern_score(text).map_err(to_js_err)?;
+    serde_wasm_bindgen::to_value(&score).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "parseRomanWithDialect")]
+pub fn parse_roman_with_dialect_js(
+    roman: &str,
+    key_str: &str,
+    dialect: &str,
+) -> Result<JsValue, JsValue> {
+    let d = if dialect.eq_ignore_ascii_case("classical") {
+        Dialect::Classical
+    } else {
+        Dialect::Jazz
+    };
+    let rn = RomanNumeral::parse_with_dialect(roman, d).map_err(to_js_err)?;
+    let key: Key = key_str.parse().map_err(to_js_err)?;
+    let chord = rn.realize(&key).map_err(to_js_err)?;
+    let pcs = rn.realize_pitch_classes(&key).map_err(to_js_err)?;
+    #[derive(Serialize)]
+    struct RomanOut {
+        dialect: String,
+        formatted: String,
+        degree: u8,
+        accidental: i8,
+        inversion: u8,
+        quality: String,
+        chord_symbol: String,
+        chord_dialect_symbol: String,
+        pitch_classes: Vec<String>,
+    }
+    let out = RomanOut {
+        dialect: format!("{d:?}"),
+        formatted: rn.format_with_dialect(d),
+        degree: rn.degree,
+        accidental: rn.accidental,
+        inversion: rn.inversion_index(),
+        quality: format!("{:?}", rn.quality),
+        chord_symbol: chord.format(SymbolStyle::Ascii),
+        chord_dialect_symbol: chord.format_with_dialect(SymbolStyle::Ascii, d),
+        pitch_classes: pcs.into_iter().map(|p| p.to_string()).collect(),
+    };
+    serde_wasm_bindgen::to_value(&out).map_err(to_js_err)
 }

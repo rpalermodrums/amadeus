@@ -11,6 +11,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 amadeus-core = { path = "../amadeus-core" }
+amadeus-score = { path = "../amadeus-score" }
 amadeus-io = { path = "../amadeus-io" }
 amadeus-audio = { path = "../amadeus-audio" }
 pyo3 = { version = "0.24", features = ["abi3-py311"] }
+serde_json = "1"

@@ -7,6 +7,7 @@ description = "Pure-Rust MIDI and WAV codecs for amadeus (WASM-safe)"
 
 [dependencies]
 amadeus-core.workspace = true
+amadeus-score.workspace = true
 hound.workspace = true
 midly.workspace = true
 serde.workspace = true

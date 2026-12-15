@@ -28,12 +28,14 @@ pub enum IoError {
     Io(#[from] std::io::Error),
 }
 
-pub use kern::{decode_kern, encode_kern, pitch_to_kern, DecodedKern};
+pub use kern::{decode_kern, decode_kern_score, encode_kern, pitch_to_kern, DecodedKern};
 pub use lilypond::{encode_lilypond, pitch_to_lilypond};
 pub use midi::{
     apply_swing_qn, decode_midi_bytes, decode_midi_pitched, decode_midi_spelled, encode_midi_bytes,
     encode_mpe_midi_bytes, MidiOptions, MpeOptions, NoteEvent,
 };
-pub use musicxml::{decode_musicxml, encode_musicxml, DecodedMusicXml};
+pub use musicxml::{
+    decode_musicxml, decode_musicxml_score, encode_musicxml, encode_musicxml_score, DecodedMusicXml,
+};
 pub use romantext::{decode_romantext, encode_romantext, RomanTextScore, RomanTextSpan};
 pub use wav::{encode_wav_bytes, write_wav_file};

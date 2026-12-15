@@ -378,6 +378,46 @@ impl Chord {
 
         s
     }
+
+    /// Format this chord symbol according to an explicit harmonic `Dialect` (`Classical` vs `Jazz`).
+    ///
+    /// - `Dialect::Jazz`: identical to `self.format(style)` (`Bm7b5`, `Cmaj7`, `C6`, `G7b9`).
+    /// - `Dialect::Classical`: prefers academic/classical harmony notation (`Bø7`, `B°`, `B°7`, `CM7`, `C(add6)`).
+    pub fn format_with_dialect(&self, style: SymbolStyle, dialect: crate::harmony::Dialect) -> String {
+        if dialect == crate::harmony::Dialect::Jazz {
+            return self.format(style);
+        }
+        use ChordQuality::*;
+        let mut s = format_spc(self.root, style);
+        let q_str = match self.quality {
+            Major => "",
+            Minor => "m",
+            Diminished => "°",
+            Augmented => "+",
+            Sus2 => "sus2",
+            Sus4 => "sus4",
+            Power5 => "5",
+            Major6 => "(add6)",
+            Minor6 => "m(add6)",
+            Major7 => "M7",
+            Minor7 => "m7",
+            Dominant7 => "7",
+            HalfDiminished7 => "ø7",
+            Diminished7 => "°7",
+            MinorMajor7 => "m(M7)",
+            Augmented7 => "+7",
+            AugmentedMajor7 => "+M7",
+            Dominant7Sus4 => "7sus4",
+            Dominant7Sus2 => "7sus2",
+            Dominant7Alt => "7alt",
+        };
+        s.push_str(q_str);
+        if let Some(bass) = self.bass {
+            s.push('/');
+            s.push_str(&format_spc(bass, style));
+        }
+        s
+    }
 }
 
 fn format_spc(spc: SpelledPitchClass, style: SymbolStyle) -> String {

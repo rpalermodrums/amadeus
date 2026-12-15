@@ -35,7 +35,7 @@ pub use figured_bass::{
     FiguredBassRealization, FiguredBassStep, FigureSpec,
 };
 pub use harmony::{
-    analyze_chord_in_key, detect_cadence, AugmentedSixthKind, CadenceKind, ChordAnalysis,
+    analyze_chord_in_key, detect_cadence, AugmentedSixthKind, CadenceKind, ChordAnalysis, Dialect,
     HarmonicFunction, RomanNumeral,
 };
 pub use instrument::{check_piano_ergonomics, Fretboard, FretboardVoicing, PianoErgonomics};

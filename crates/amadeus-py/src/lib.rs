@@ -11,15 +11,17 @@ use amadeus_core::{
     neo_riemannian_shortest_path as core_neo_riemannian_path, parse_figured_bass_line,
     realize_figured_bass as core_realize_fb, solve_species_counterpoint as core_solve_cp,
     spell_midi_notes as core_spell_midi, voice_lead_progression as core_voice_lead,
-    Chord as CoreChord, CounterpointPosition, Fretboard, Interval as CoreInterval, Key as CoreKey,
-    KeyProfile, Meter, PCSet, Pitch as CorePitch, Ps13Config, Rational, Scale as CoreScale,
-    SpeciesKind, SymbolStyle, ToneRow, VoiceLeadConfig, Voicing as CoreVoicing, VoicingStyle,
+    Chord as CoreChord, CounterpointPosition, Dialect, Fretboard, Interval as CoreInterval,
+    Key as CoreKey, KeyProfile, Meter, PCSet, Pitch as CorePitch, Ps13Config, Rational,
+    RomanNumeral, Scale as CoreScale, SpeciesKind, SymbolStyle, ToneRow, VoiceLeadConfig,
+    Voicing as CoreVoicing, VoicingStyle,
 };
 use amadeus_io::{
     decode_kern as core_decode_kern, decode_midi_spelled as core_decode_midi_spelled,
-    decode_romantext as core_decode_romantext, encode_lilypond, encode_midi_bytes, encode_musicxml,
-    encode_wav_bytes, MidiOptions,
+    decode_musicxml_score, decode_romantext as core_decode_romantext, encode_lilypond,
+    encode_midi_bytes, encode_musicxml, encode_musicxml_score, encode_wav_bytes, MidiOptions,
 };
+use amadeus_score::Score;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -739,6 +741,47 @@ pub fn compare_tunings(
         .collect())
 }
 
+#[pyfunction]
+#[pyo3(signature = (roman, key_str, dialect="classical"))]
+pub fn parse_roman_with_dialect(
+    roman: &str,
+    key_str: &str,
+    dialect: &str,
+) -> PyResult<(String, u8, String, Vec<String>)> {
+    let d = if dialect.eq_ignore_ascii_case("classical") {
+        Dialect::Classical
+    } else {
+        Dialect::Jazz
+    };
+    let rn = RomanNumeral::parse_with_dialect(roman, d).map_err(to_py_err)?;
+    let key: CoreKey = key_str.parse().map_err(to_py_err)?;
+    let chord = rn.realize(&key).map_err(to_py_err)?;
+    let pcs = rn
+        .realize_pitch_classes(&key)
+        .map_err(to_py_err)?
+        .into_iter()
+        .map(|p| p.to_string())
+        .collect();
+    Ok((
+        rn.format_with_dialect(d),
+        rn.inversion_index(),
+        chord.format_with_dialect(SymbolStyle::Ascii, d),
+        pcs,
+    ))
+}
+
+#[pyfunction]
+pub fn musicxml_to_score_json(xml: &str) -> PyResult<String> {
+    let score = decode_musicxml_score(xml).map_err(to_py_err)?;
+    serde_json::to_string(&score).map_err(to_py_err)
+}
+
+#[pyfunction]
+pub fn score_json_to_musicxml(score_json: &str) -> PyResult<String> {
+    let score: Score = serde_json::from_str(score_json).map_err(to_py_err)?;
+    Ok(encode_musicxml_score(&score))
+}
+
 /// Register all `amadeus` classes and functions onto any PyO3 module (reusable by `barry-py`!).
 pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyInterval>()?;
@@ -766,6 +809,9 @@ pub fn register_amadeus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(decode_kern, m)?)?;
     m.add_function(wrap_pyfunction!(decode_romantext, m)?)?;
     m.add_function(wrap_pyfunction!(compare_tunings, m)?)?;
+    m.add_function(wrap_pyfunction!(parse_roman_with_dialect, m)?)?;
+    m.add_function(wrap_pyfunction!(musicxml_to_score_json, m)?)?;
+    m.add_function(wrap_pyfunction!(score_json_to_musicxml, m)?)?;
     Ok(())
 }
 
