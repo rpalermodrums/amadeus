@@ -13,3 +13,7 @@ __pycache__/
 *.so
 *.dylib
 .venv/
+*.als
+*.app/
+tools/amadeus-pad/build/
+tools/amadeus-pad/practice_sessions/

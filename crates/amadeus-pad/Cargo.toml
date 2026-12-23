@@ -1,0 +1,21 @@
+[package]
+name = "amadeus-pad"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Ableton Push-inspired isomorphic QWERTY scale grid and trackpad chord voicing engine"
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+amadeus-core = { workspace = true }
+
+[dev-dependencies]
+amadeus-io = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

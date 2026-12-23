@@ -11,6 +11,7 @@ members = [
     "crates/amadeus-mcp",
     "crates/amadeus-ml",
     "crates/amadeus-corpus",
+    "crates/amadeus-pad",
 ]
 exclude = [
     "crates/amadeus-py",
@@ -49,6 +50,7 @@ amadeus-audio = { path = "crates/amadeus-audio" }
 amadeus-mcp = { path = "crates/amadeus-mcp" }
 amadeus-ml = { path = "crates/amadeus-ml" }
 amadeus-corpus = { path = "crates/amadeus-corpus" }
+amadeus-pad = { path = "crates/amadeus-pad" }
 
 [profile.release]
 opt-level = "s"
