@@ -2,6 +2,15 @@
 
 All notable changes to **Amadeus** are documented in this file.
 
+## 1.1.0
+
+Feature release (`v1.1.0`) adding the isomorphic scale grid and trackpad voicing engine (`amadeus-pad`) alongside ecosystem showcase updates.
+
+### Highlights
+
+- **`amadeus-pad` (`crates/amadeus-pad`, #3):** Pure-Rust isomorphic scale grid and trackpad chord/voicing expression engine with zero-allocation C FFI bindings (`include/amadeus_pad.h`) for native touch/trackpad surfaces.
+- **Ecosystem Showcase & Lab Fixes (#4):** Weighted Lab B FFT spectral centroid by linear magnitude (`10^(dB/20)`) and synced the seven-pillar ecosystem mirror (`docs/ecosystem/`) to `pocket` `0.6.0` (`176` strict capabilities / `236` `pocket-mcp` tools) and `8` `pocket-apps` workbenches.
+
 ## 1.0.0
 
 General Availability release (`v1.0.0`) of **Amadeus** (`MIT OR Apache-2.0`): a `#![forbid(unsafe_code)]` Rust, WebAssembly, Python, and DAW MIDI-FX foundation for exact algebraic music theory, xenharmonics, corpus analysis, and polyphonic notation I/O.
