@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
 use amadeus_audio::{
-    chord_to_timeline, play_buffer, progression_to_timeline, render_timeline, scale_to_timeline,
+    analyze_soundstage_clarity, stereo_buffer_from_wav_bytes, synthesize_diamond_pluck_progression,
+    DiamondProgressionConfig, VocalReference, chord_to_timeline, play_buffer, progression_to_timeline, render_timeline, scale_to_timeline,
     AuditionConfig, SynthPatch,
 };
 use amadeus_core::{
@@ -363,7 +364,52 @@ enum Command {
         #[arg(long)]
         abc: Option<PathBuf>,
     },
-    /// Invoke any of the 10 amadeus-mcp JSON-RPC 2.0 tools directly from the terminal
+    /// Render a chord progression as two-stage non-resonant diamond saw plucks (optional FM glass-chime coda) to WAV
+    DiamondPluck {
+        #[arg(required = true)]
+        symbols: Vec<String>,
+        /// Output 16-bit stereo WAV
+        #[arg(long)]
+        wav: PathBuf,
+        #[arg(long, default_value_t = 3)]
+        octave: i16,
+        #[arg(long, default_value_t = 2.0)]
+        beats: f64,
+        #[arg(long, default_value_t = 100.0)]
+        bpm: f64,
+        #[arg(long, default_value_t = 44_100)]
+        sample_rate: u32,
+        /// Micro-strum between chord tones (milliseconds, 4-6 is subtle)
+        #[arg(long, default_value_t = 5.0)]
+        strum_ms: f64,
+        #[arg(long, default_value_t = 11_800.0)]
+        fc_snap: f64,
+        #[arg(long, default_value_t = 1_020.0)]
+        fc_body: f64,
+        #[arg(long, default_value_t = 370.0)]
+        fc_pillow: f64,
+        /// Skip the glass-chime cadence voice on the final chord
+        #[arg(long)]
+        no_chime: bool,
+        /// Print the soundstage clarity report of the render as JSON
+        #[arg(long)]
+        report: bool,
+    },
+    /// Inspect a WAV's mono-PA correlation, low-mid mud, vocal-pocket masking and air width
+    SoundstageClarity {
+        /// Accompaniment WAV (mono or stereo)
+        file: PathBuf,
+        /// Isolated lead-vocal stem WAV
+        #[arg(long, conflicts_with = "vocal_mask")]
+        vocal_stem: Option<PathBuf>,
+        /// Seconds range `start:end` where the lead vocal is active (repeatable)
+        #[arg(long)]
+        vocal_mask: Vec<String>,
+        /// Emit JSON instead of the formatted summary
+        #[arg(long)]
+        json: bool,
+    },
+    /// Invoke any of the 12 amadeus-mcp JSON-RPC 2.0 tools directly from the terminal
     McpCall {
         /// Tool name (omit to execute tools/list)
         #[arg(long)]
@@ -1210,6 +1256,89 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(abc_p) = abc {
                 std::fs::write(&abc_p, &report.abc)?;
                 println!("Wrote ABC:      {}", abc_p.display());
+            }
+        }
+        Command::DiamondPluck {
+            symbols,
+            wav,
+            octave,
+            beats,
+            bpm,
+            sample_rate,
+            strum_ms,
+            fc_snap,
+            fc_body,
+            fc_pillow,
+            no_chime,
+            report,
+        } => {
+            let chords: Vec<Chord> = symbols.iter().map(|s| s.parse()).collect::<Result<_, _>>()?;
+            let mut cfg = DiamondProgressionConfig {
+                bpm,
+                beats_per_chord: beats,
+                root_octave: octave,
+                coda_chime: !no_chime,
+                ..DiamondProgressionConfig::default()
+            };
+            cfg.pluck.sample_rate = sample_rate;
+            cfg.chime.sample_rate = sample_rate;
+            cfg.pluck.strum_ms = strum_ms;
+            cfg.pluck.fc_snap_hz = fc_snap;
+            cfg.pluck.fc_body_hz = fc_body;
+            cfg.pluck.fc_pillow_hz = fc_pillow;
+            let buf = synthesize_diamond_pluck_progression(&chords, &cfg)?;
+            write_wav_file(&wav, &buf.samples, buf.sample_rate, 2)?;
+            println!("Wrote WAV:      {} ({:.2}s)", wav.display(), buf.duration_seconds());
+            if report {
+                let rep = analyze_soundstage_clarity(&buf, None)?;
+                println!("{}", serde_json::to_string_pretty(&rep)?);
+            }
+        }
+        Command::SoundstageClarity {
+            file,
+            vocal_stem,
+            vocal_mask,
+            json,
+        } => {
+            let buf = stereo_buffer_from_wav_bytes(&std::fs::read(&file)?)?;
+            let stem = match vocal_stem {
+                Some(p) => Some(stereo_buffer_from_wav_bytes(&std::fs::read(p)?)?),
+                None => None,
+            };
+            let mask: Vec<(f64, f64)> = vocal_mask
+                .iter()
+                .map(|r| {
+                    let (a, b) = r
+                        .split_once(':')
+                        .ok_or_else(|| format!("--vocal-mask `{r}` must look like START:END seconds"))?;
+                    let parse = |x: &str| x.trim().parse::<f64>().map_err(|e| format!("--vocal-mask `{r}`: {e}"));
+                    Ok((parse(a)?, parse(b)?))
+                })
+                .collect::<Result<_, String>>()?;
+            let vocal = match (&stem, mask.is_empty()) {
+                (Some(s), _) => Some(VocalReference::Stem(s)),
+                (None, false) => Some(VocalReference::TimeMask(&mask)),
+                (None, true) => None,
+            };
+            let rep = analyze_soundstage_clarity(&buf, vocal)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&rep)?);
+            } else {
+                println!("Soundstage clarity ({:.2}s @ {} Hz)", rep.duration_seconds, rep.sample_rate);
+                println!("  mono phase correlation : {:+.3}", rep.mono_phase_correlation);
+                println!("  <200 Hz correlation    : {:+.3}", rep.low_band_phase_correlation);
+                println!("  mono fold-down level   : {:+.1} dB", rep.mono_fold_loss_db);
+                println!("  low-mid mud (220-450)  : {:+.1} dB vs broadband Mid", rep.low_mid_mud_ratio_db);
+                match (rep.vocal_pocket_masking_db, rep.vocal_reference) {
+                    (Some(db), Some(kind)) => println!("  vocal pocket (950-3200): {db:+.1} dB ({kind:?})"),
+                    _ => println!("  vocal pocket (950-3200): n/a (no vocal reference)"),
+                }
+                println!("  air width (>6.5 kHz)   : {:+.1} dB Side/Mid", rep.stereo_air_width_db);
+                if rep.flags.is_empty() {
+                    println!("  flags: none");
+                } else {
+                    println!("  flags: {:?}", rep.flags);
+                }
             }
         }
         Command::McpCall {

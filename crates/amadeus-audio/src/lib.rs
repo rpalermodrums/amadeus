@@ -6,6 +6,8 @@
 
 #[cfg(all(feature = "playback", not(target_arch = "wasm32")))]
 pub mod playback;
+pub mod clarity;
+pub mod hyperpop;
 pub mod render;
 #[cfg(feature = "sf2")]
 pub mod sf2;
@@ -19,6 +21,8 @@ pub enum AudioError {
     Device(String),
     #[error("SoundFont2 error: {0}")]
     SoundFont(String),
+    #[error("invalid audio input: {0}")]
+    InvalidInput(String),
 }
 
 #[cfg(all(feature = "playback", not(target_arch = "wasm32")))]
@@ -30,3 +34,13 @@ pub use render::{
 #[cfg(feature = "sf2")]
 pub use sf2::render_timeline_sf2;
 pub use synth::{DrumGroove, SynthPatch};
+
+pub use clarity::{
+    analyze_soundstage_clarity, stereo_buffer_from_wav_bytes, ClarityFlag, SoundstageClarityReport,
+    VocalReference, VocalReferenceKind,
+};
+pub use hyperpop::{
+    max_harmonic_below_ceiling, midi_to_hz, pluck_cutoff_hz, synthesize_diamond_pluck_chord,
+    synthesize_diamond_pluck_note, synthesize_diamond_pluck_progression, synthesize_glass_chime,
+    DiamondProgressionConfig, DiamondSawPluckParams, GlassChimeParams, PluckRole,
+};

@@ -48,3 +48,67 @@ pub fn write_wav_file(
     std::fs::write(path, bytes)?;
     Ok(())
 }
+
+/// Decoded interleaved PCM (`-1.0..=1.0`) from a WAV container.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DecodedWav {
+    pub sample_rate: u32,
+    pub channels: u16,
+    /// Interleaved samples (`frame0.ch0, frame0.ch1, ...`).
+    pub samples: Vec<f32>,
+}
+
+/// Decode 8/16/24/32-bit integer or 32-bit float WAV bytes into interleaved `f32` PCM.
+pub fn decode_wav_bytes(bytes: &[u8]) -> Result<DecodedWav, IoError> {
+    let mut reader =
+        hound::WavReader::new(Cursor::new(bytes)).map_err(|e| IoError::Wav(e.to_string()))?;
+    let spec = reader.spec();
+    let samples: Vec<f32> = match spec.sample_format {
+        SampleFormat::Float => reader
+            .samples::<f32>()
+            .collect::<Result<_, _>>()
+            .map_err(|e| IoError::Wav(e.to_string()))?,
+        SampleFormat::Int => {
+            if spec.bits_per_sample == 0 || spec.bits_per_sample > 32 {
+                return Err(IoError::Wav(format!(
+                    "unsupported integer bit depth {}",
+                    spec.bits_per_sample
+                )));
+            }
+            let scale = 2.0_f64.powi(i32::from(spec.bits_per_sample) - 1);
+            reader
+                .samples::<i32>()
+                .map(|r| r.map(|v| (f64::from(v) / scale) as f32))
+                .collect::<Result<_, _>>()
+                .map_err(|e| IoError::Wav(e.to_string()))?
+        }
+    };
+    Ok(DecodedWav {
+        sample_rate: spec.sample_rate,
+        channels: spec.channels,
+        samples,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encode_decode_roundtrip_preserves_shape_and_values() {
+        let pcm = [0.0_f32, 0.5, -0.5, 0.25, 1.0, -1.0];
+        let bytes = encode_wav_bytes(&pcm, 44_100, 2).unwrap();
+        let dec = decode_wav_bytes(&bytes).unwrap();
+        assert_eq!(dec.sample_rate, 44_100);
+        assert_eq!(dec.channels, 2);
+        assert_eq!(dec.samples.len(), pcm.len());
+        for (a, b) in pcm.iter().zip(&dec.samples) {
+            assert!((a - b).abs() < 1e-3, "{a} vs {b}");
+        }
+    }
+
+    #[test]
+    fn decode_rejects_garbage() {
+        assert!(decode_wav_bytes(b"not a wav").is_err());
+    }
+}

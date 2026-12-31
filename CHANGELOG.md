@@ -2,6 +2,16 @@
 
 All notable changes to **Amadeus** are documented in this file.
 
+## Unreleased
+
+### Added
+
+- **Diamond saw pluck & glass chime (`amadeus-audio`):** `DiamondSawPluckParams`, `GlassChimeParams`, `synthesize_diamond_pluck_chord`, `synthesize_diamond_pluck_note`, `synthesize_diamond_pluck_progression` and `synthesize_glass_chime`. Band-limited `1/k` unison saw harmonics under `min(15.5 kHz, Nyquist)`, a two-stage non-resonant 6th-order cutoff trajectory, mono-focused chest voice plus wide upper unison with micro-strum, and an FM `3.002:1` cadence chime.
+- **Soundstage clarity analyzer (`amadeus-audio`):** `analyze_soundstage_clarity` / `SoundstageClarityReport` with overall and `< 200 Hz` phase correlation, mono fold-down level, `220–450 Hz` mud ratio, `950–3200 Hz` vocal-pocket masking (lead-vocal stem or time mask) and `> 6.5 kHz` Side/Mid air width, plus `ClarityFlag` findings.
+- **`amadeus-io`:** `decode_wav_bytes` / `DecodedWav`.
+- **CLI:** `diamond-pluck` and `soundstage-clarity` subcommands.
+- **MCP:** `amadeus_synthesize_diamond_pluck` and `amadeus_analyze_soundstage_clarity` (12 tools total).
+
 ## 1.1.0
 
 Feature release (`v1.1.0`) adding the isomorphic scale grid and trackpad voicing engine (`amadeus-pad`) alongside ecosystem showcase updates.
