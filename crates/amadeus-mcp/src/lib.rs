@@ -1,7 +1,10 @@
 #![forbid(unsafe_code)]
 //! `amadeus-mcp` — Spec-compliant Model Context Protocol (`2024-11-05`) JSON-RPC 2.0 server
-//! exposing **10 deterministic algebraic music-theory tools**, 3 read-only theory resources, and
+//! exposing **12 deterministic tools** (10 algebraic music-theory tools plus diamond-pluck synthesis and
+//! soundstage clarity analysis), 3 read-only theory resources, and
 //! 3 structured musicology prompts over both `stdio` and WebAssembly.
+
+mod audio_tools;
 
 use amadeus_core::{
     analyze_gttm_chord_reduction, analyze_gttm_reduction, analyze_progression_full,
@@ -26,8 +29,8 @@ use serde_json::{json, Value};
 /// Supported Model Context Protocol revision.
 pub const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 
-/// Canonical list of all 10 deterministic `amadeus-mcp` tool names.
-pub const TOOL_NAMES: [&str; 10] = [
+/// Canonical list of all 12 deterministic `amadeus-mcp` tool names.
+pub const TOOL_NAMES: [&str; 12] = [
     "amadeus_verify_counterpoint",
     "amadeus_realize_figured_bass",
     "amadeus_spell_and_separate_midi",
@@ -38,11 +41,13 @@ pub const TOOL_NAMES: [&str; 10] = [
     "amadeus_convert_notation",
     "amadeus_export_midi2_and_mts",
     "amadeus_parse_roman_dialect",
+    "amadeus_synthesize_diamond_pluck",
+    "amadeus_analyze_soundstage_clarity",
 ];
 
-/// Return the MCP `tools/list` JSON array describing all 10 deterministic `amadeus-mcp` tools.
+/// Return the MCP `tools/list` JSON array describing all 12 deterministic `amadeus-mcp` tools.
 pub fn list_tools() -> Value {
-    json!([
+    let mut tools = json!([
         {
             "name": "amadeus_verify_counterpoint",
             "description": "Solve and audit Fux 1st, 2nd, 3rd, 4th, or 5th (Florid) species counterpoint above or below a cantus firmus with zero parallel fifths/octaves.",
@@ -189,10 +194,14 @@ pub fn list_tools() -> Value {
                 "required": ["roman", "key"]
             }
         }
-    ])
+    ]);
+    if let Some(list) = tools.as_array_mut() {
+        list.extend(audio_tools::tool_schemas());
+    }
+    tools
 }
 
-/// Dispatch one of the 10 deterministic `amadeus-mcp` tools by name and JSON arguments.
+/// Dispatch one of the 12 deterministic `amadeus-mcp` tools by name and JSON arguments.
 pub fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
     match name {
         "amadeus_verify_counterpoint" => tool_verify_counterpoint(args),
@@ -205,6 +214,8 @@ pub fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
         "amadeus_convert_notation" => tool_convert_notation(args),
         "amadeus_export_midi2_and_mts" => tool_export_midi2_and_mts(args),
         "amadeus_parse_roman_dialect" => tool_parse_roman_dialect(args),
+        "amadeus_synthesize_diamond_pluck" => audio_tools::tool_synthesize_diamond_pluck(args),
+        "amadeus_analyze_soundstage_clarity" => audio_tools::tool_analyze_soundstage_clarity(args),
         other => Err(format!("unknown amadeus-mcp tool: {other}")),
     }
 }
@@ -1120,7 +1131,7 @@ mod tests {
     }
 
     #[test]
-    fn mcp_lifecycle_resources_prompts_and_ten_tools_list() {
+    fn mcp_lifecycle_resources_prompts_and_twelve_tools_list() {
         let init = rpc("initialize", json!({}));
         assert_eq!(init["result"]["protocolVersion"], MCP_PROTOCOL_VERSION);
         assert_eq!(init["result"]["serverInfo"]["name"], "amadeus-mcp");
@@ -1133,7 +1144,8 @@ mod tests {
 
         let tools = rpc("tools/list", json!({}));
         let arr = tools["result"]["tools"].as_array().unwrap();
-        assert_eq!(arr.len(), 10);
+        assert_eq!(arr.len(), 12);
+        assert_eq!(TOOL_NAMES.len(), 10 + audio_tools::AUDIO_TOOL_NAMES.len());
         for name in TOOL_NAMES {
             assert!(arr.iter().any(|t| t["name"] == name), "missing tool {name}");
         }
@@ -1150,7 +1162,7 @@ mod tests {
     }
 
     #[test]
-    fn all_ten_amadeus_mcp_tools_execute_cleanly() {
+    fn all_twelve_amadeus_mcp_tools_execute_cleanly() {
         let cases: Vec<(&str, Value)> = vec![
             (
                 "amadeus_verify_counterpoint",
@@ -1207,6 +1219,10 @@ mod tests {
                 "amadeus_parse_roman_dialect",
                 json!({ "roman": "I6", "key": "C major", "dialect": "classical" }),
             ),
+            (
+                "amadeus_synthesize_diamond_pluck",
+                json!({ "chords": ["Dm7", "G7"], "bpm": 240.0, "beats_per_chord": 1.0, "sample_rate": 22050 }),
+            ),
         ];
 
         for (tool_name, args) in cases {
@@ -1217,6 +1233,51 @@ mod tests {
                 "tool {tool_name} returned error: {reply}"
             );
             assert!(reply["result"]["structuredContent"].is_object());
+        }
+    }
+
+    #[test]
+    fn diamond_pluck_tool_round_trips_into_soundstage_analysis() {
+        let synth = rpc(
+            "tools/call",
+            json!({ "name": "amadeus_synthesize_diamond_pluck", "arguments": {
+                "chords": ["Am7", "Dm7"], "bpm": 240.0, "beats_per_chord": 1.0,
+                "sample_rate": 22050, "coda_chime": false, "include_wav_base64": true
+            }}),
+        );
+        assert_eq!(synth["result"]["isError"], json!(false), "{synth}");
+        let sc = &synth["result"]["structuredContent"];
+        assert_eq!(sc["sample_rate"], json!(22050));
+        assert!(sc["peak"].as_f64().unwrap() <= 0.89 + 1e-6);
+        assert!(sc["soundstage_clarity"]["mono_phase_correlation"].as_f64().unwrap() > 0.35);
+        let b64 = sc["wav_base64"].as_str().unwrap().to_string();
+
+        let analysis = rpc(
+            "tools/call",
+            json!({ "name": "amadeus_analyze_soundstage_clarity", "arguments": {
+                "wav_base64": b64, "vocal_mask": [[0.1, 0.4]]
+            }}),
+        );
+        assert_eq!(analysis["result"]["isError"], json!(false), "{analysis}");
+        let r = &analysis["result"]["structuredContent"];
+        assert_eq!(r["vocal_reference"], json!("TimeMask"));
+        assert!(r["vocal_pocket_masking_db"].is_number());
+        assert!(r["flags"].is_array());
+    }
+
+    #[test]
+    fn audio_tools_reject_bad_arguments() {
+        for (name, args) in [
+            ("amadeus_synthesize_diamond_pluck", json!({ "chords": ["Xyz9"] })),
+            ("amadeus_synthesize_diamond_pluck", json!({ "bpm": "fast" })),
+            ("amadeus_synthesize_diamond_pluck", json!({ "sample_rate": 10 })),
+            ("amadeus_synthesize_diamond_pluck", json!({ "fc_pillow_hz": 99999.0 })),
+            ("amadeus_analyze_soundstage_clarity", json!({})),
+            ("amadeus_analyze_soundstage_clarity", json!({ "wav_base64": "!!!" })),
+            ("amadeus_analyze_soundstage_clarity", json!({ "wav_base64": "AAAA", "wav_path": "x.wav" })),
+        ] {
+            let reply = rpc("tools/call", json!({ "name": name, "arguments": args }));
+            assert_eq!(reply["result"]["isError"], json!(true), "{name} accepted bad args: {reply}");
         }
     }
 }

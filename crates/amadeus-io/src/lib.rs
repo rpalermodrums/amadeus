@@ -60,4 +60,4 @@ pub use musicxml::{
 };
 pub use osc::{osc_chord_message, osc_key_message, osc_tension_message, OscArg, OscMessage};
 pub use romantext::{decode_romantext, encode_romantext, RomanTextScore, RomanTextSpan};
-pub use wav::{encode_wav_bytes, write_wav_file};
+pub use wav::{decode_wav_bytes, encode_wav_bytes, write_wav_file, DecodedWav};
